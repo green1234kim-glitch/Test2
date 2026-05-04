@@ -1,0 +1,1245 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Solar System & Encyclopedia</title>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&family=Noto+Sans+KR:wght@300;400;700&display=swap" rel="stylesheet">
+    
+    <!-- Three.js 라이브러리 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+    <style>
+        :root {
+            --liquid-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0.0) 100%);
+            --liquid-border: 1px solid rgba(255, 255, 255, 0.1);
+            --liquid-border-light: 1px solid rgba(255, 255, 255, 0.3);
+            --liquid-shadow: 0 10px 25px rgba(0, 0, 0, 0.4), inset 0 2px 8px rgba(255, 255, 255, 0.15);
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        
+        body {
+            background-color: #030308;
+            color: #fff;
+            font-family: 'Noto Sans KR', sans-serif;
+            min-height: 100vh;
+            overflow-x: hidden;
+            overflow-y: hidden;
+            user-select: none;
+        }
+
+        /* ---------------- 공통 배경 효과 ---------------- */
+        #nebula-bg {
+            position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
+            background: 
+                radial-gradient(circle at 20% 30%, rgba(138, 43, 226, 0.25), transparent 50%),
+                radial-gradient(circle at 80% 70%, rgba(0, 191, 255, 0.2), transparent 50%),
+                radial-gradient(circle at 50% 50%, rgba(255, 105, 180, 0.15), transparent 60%);
+            z-index: -3; filter: blur(20px);
+        }
+
+        #andromeda-blur {
+            position: fixed; top: 15%; right: 10%; width: 700px; height: 350px;
+            background: radial-gradient(ellipse at center, rgba(230, 240, 255, 0.3) 0%, rgba(150, 180, 255, 0.1) 40%, transparent 70%);
+            transform: rotate(-25deg); filter: blur(40px); z-index: -2;
+            animation: pulse-galaxy 10s infinite alternate;
+        }
+        @keyframes pulse-galaxy {
+            from { opacity: 0.7; transform: rotate(-25deg) scale(0.95); }
+            to { opacity: 1; transform: rotate(-25deg) scale(1.05); }
+        }
+
+        #canvas-stars { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; }
+
+        /* ---------------- 🎬 인트로 및 상단 헤더 ---------------- */
+        header { 
+            position: fixed; top: 0; left: 0; width: 100%; text-align: center; padding: 30px 0; z-index: 10;
+            transform: translateY(35vh) scale(1.4); 
+            opacity: 0; pointer-events: none;
+            transition: transform 1.5s cubic-bezier(0.25, 1, 0.5, 1), opacity 1s ease;
+        }
+        
+        body.intro-start header { opacity: 1; }
+        body.selection-mode header, body.app-active header { transform: translateY(0) scale(1); }
+
+        header h1 {
+            font-family: 'Orbitron', sans-serif; font-size: 2.5rem; letter-spacing: 3px;
+            background: linear-gradient(to right, #ff9a9e, #fecfef, #a1c4fd);
+            -webkit-background-clip: text; -webkit-text-fill-color: transparent; text-shadow: 0 0 20px rgba(255, 255, 255, 0.2);
+            transition: color 0.5s ease;
+        }
+        header p { font-size: 1rem; color: #d1d8e0; margin-top: 5px; font-weight: 300; transition: opacity 0.5s ease; }
+        body.encyclopedia-mode header p { opacity: 0; }
+
+        /* ---------------- 💧 공통 리퀴드 글래스 클래스 ---------------- */
+        .liquid-glass-panel {
+            background: var(--liquid-bg);
+            backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+            border: var(--liquid-border);
+            border-top: var(--liquid-border-light);
+            border-left: var(--liquid-border-light);
+            box-shadow: var(--liquid-shadow);
+            will-change: transform, opacity;
+        }
+
+        /* ---------------- 🎬 모드 선택 화면 ---------------- */
+        #mode-selection {
+            position: fixed; top: 55%; left: 50%; transform: translate(-50%, -30%);
+            display: flex; gap: 40px; z-index: 50;
+            opacity: 0; pointer-events: none; 
+            transition: opacity 1s ease, transform 1s cubic-bezier(0.25, 1, 0.5, 1);
+        }
+        body.selection-mode #mode-selection { opacity: 1; pointer-events: auto; transform: translate(-50%, -50%); }
+
+        .mode-btn {
+            border-radius: 30px; padding: 40px 30px; width: 300px;
+            color: white; cursor: pointer;
+            display: flex; flex-direction: column; align-items: center; gap: 20px;
+            transition: all 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
+            will-change: transform;
+        }
+        .mode-btn:hover { 
+            background: linear-gradient(135deg, rgba(255, 255, 255, 0.15) 0%, rgba(255, 255, 255, 0.05) 100%);
+            transform: translateY(-8px); 
+            box-shadow: 0 15px 30px rgba(0,0,0,0.5), inset 0 2px 10px rgba(255,255,255,0.2);
+        }
+        
+        /* 더 부드럽고 쫀득한 공통 클릭(Active) 애니메이션 */
+        .mode-btn:active, .planet-card:active, .floating-galaxy-wrapper:active, .return-btn:active, .back-btn-3d:active, .close-btn:active {
+            transform: scale(0.95) translateY(2px) !important;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.5), inset 0 6px 20px rgba(0,0,0,0.4), inset 0 2px 5px rgba(255,255,255,0.1) !important;
+            transition: all 0.25s cubic-bezier(0.2, 0.8, 0.2, 1) !important;
+            filter: brightness(0.85);
+        }
+        
+        .mode-icon { font-size: 3.5rem; filter: drop-shadow(0 4px 10px rgba(0,0,0,0.5)); transition: transform 0.4s cubic-bezier(0.2, 0.8, 0.2, 1); }
+        .mode-btn:hover .mode-icon { transform: scale(1.1); }
+        .mode-title { font-family: 'Noto Sans KR', sans-serif; font-size: 1.4rem; font-weight: 700; letter-spacing: 1px; }
+        .mode-desc { font-size: 0.95rem; color: #eee; line-height: 1.6; font-weight: 300; word-break: keep-all; text-align: center; }
+
+        /* ---------------- 상단 네비게이션 버튼들 ---------------- */
+        #andromeda-btn, #home-btn {
+            position: fixed; z-index: 50;
+            padding: 12px 24px; border-radius: 30px; color: white; font-weight: bold; font-size: 1.05rem;
+            cursor: pointer; display: flex; align-items: center; gap: 10px;
+            transition: all 0.4s cubic-bezier(0.2, 0.8, 0.2, 1); opacity: 0; pointer-events: none;
+            will-change: transform;
+        }
+        #andromeda-btn { top: 30px; right: 30px; }
+        #home-btn { top: 30px; left: 30px; }
+        
+        body.selection-mode #andromeda-btn, body.app-active #home-btn { opacity: 1; pointer-events: auto; }
+        
+        #andromeda-btn:hover, #home-btn:hover { 
+            transform: translateY(-4px) scale(1.03); 
+            background: linear-gradient(135deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.05) 100%); 
+            box-shadow: 0 10px 25px rgba(0,0,0,0.5); 
+        }
+        #andromeda-btn:active, #home-btn:active { transform: translateY(0) scale(0.95); transition: all 0.25s cubic-bezier(0.2, 0.8, 0.2, 1); filter: brightness(0.85); }
+
+        /* ---------------- 🚀 워프 스크린 ---------------- */
+        #warp-transition {
+            position: fixed; inset: 0; z-index: 999;
+            background: radial-gradient(circle at 50% 50%, rgba(5, 10, 25, 0.95), #000002 80%);
+            display: flex; justify-content: center; align-items: center;
+            opacity: 0; pointer-events: none; transition: opacity 0.5s ease; overflow: hidden;
+        }
+        #warp-transition.active { opacity: 1; pointer-events: auto; }
+
+        .warp-text {
+            position: absolute; font-family: 'Noto Sans KR', sans-serif; font-size: 2.2rem; font-weight: 700; color: #fff;
+            letter-spacing: 5px; text-shadow: 0 0 20px rgba(161, 196, 253, 0.8); z-index: 20; transition: opacity 0.3s;
+        }
+
+        #starfield { position: absolute; inset: 0; z-index: 10; transition: opacity 0.5s ease;}
+        .falling-star { position: absolute; border-radius: 50px; animation: warp-fall linear infinite; }
+        @keyframes warp-fall { 0% { transform: translateY(-50vh) scaleY(1); opacity: 0; } 10% { opacity: 1; } 80% { opacity: 1; } 100% { transform: translateY(150vh) scaleY(3); opacity: 0; } }
+
+        /* ---------------- 🌌 자유 부유 은하 탐사 뷰 ---------------- */
+        #galaxy-universe-view {
+            position: fixed; inset: 0; z-index: 900;
+            opacity: 0; pointer-events: none; transition: opacity 0.8s ease;
+            overflow: hidden;
+        }
+        #galaxy-universe-view.active-view { opacity: 1; pointer-events: auto; }
+        
+        #andromeda-bg-stars { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+
+        .floating-galaxy-wrapper {
+            position: absolute; cursor: pointer;
+            animation-name: float-up-down;
+            animation-iteration-count: infinite;
+            animation-direction: alternate;
+            animation-timing-function: ease-in-out;
+            will-change: transform;
+        }
+        .floating-galaxy-wrapper:hover { z-index: 10; }
+
+        .galaxy-grow-container {
+            display: flex; flex-direction: column; align-items: center;
+            transform: scale(0.01); opacity: 0;
+            transition: transform 0.5s ease, opacity 0.5s ease;
+            will-change: transform, opacity;
+        }
+        
+        #galaxy-universe-view.grown .galaxy-grow-container {
+            transform: scale(1); opacity: 1;
+            transition: transform 1.5s cubic-bezier(0.175, 0.885, 0.32, 1.275), opacity 1.5s ease;
+        }
+        
+        #galaxy-universe-view.grown .gal-delay-1 { transition-delay: 0.1s; }
+        #galaxy-universe-view.grown .gal-delay-2 { transition-delay: 0.3s; }
+        #galaxy-universe-view.grown .gal-delay-3 { transition-delay: 0.5s; }
+        #galaxy-universe-view.grown .gal-delay-4 { transition-delay: 0.7s; }
+
+        .floating-galaxy-wrapper:hover .galaxy-grow-container { transform: scale(1.15) !important; transition: transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275); }
+        .floating-galaxy-wrapper:active .galaxy-grow-container { transform: scale(0.95) !important; transition: transform 0.1s ease-out; }
+
+        .gal-name {
+            margin-top: 15px; 
+            font-size: 1.1rem; font-weight: 700; letter-spacing: 2px; color: #fff;
+            background: rgba(0,0,0,0.5); padding: 8px 20px; border-radius: 30px;
+            backdrop-filter: blur(5px); border: 1px solid rgba(255,255,255,0.2);
+            box-shadow: 0 5px 15px rgba(0,0,0,0.5);
+            opacity: 0.6; transition: opacity 0.3s ease; text-shadow: 0 2px 5px rgba(0,0,0,0.8);
+        }
+        .floating-galaxy-wrapper:hover .gal-name { opacity: 1; border-color: rgba(255,255,255,0.6); }
+
+        @keyframes float-up-down { 0% { transform: translateY(0px); } 50% { transform: translateY(-15px); } 100% { transform: translateY(0px); } }
+
+        /* ========================================================= */
+        /* ✅ 극사실주의(Photo-realistic) 은하 CSS 아트 구현 */
+        /* ========================================================= */
+        
+        /* 1. 우리 은하 */
+        .css-milkyway {
+            width: 260px; height: 130px; border-radius: 50%; position: relative;
+            background: 
+                radial-gradient(ellipse at center, rgba(255,240,200,1) 0%, rgba(255,220,150,0.8) 15%, rgba(100,150,255,0.5) 40%, rgba(20,40,80,0.2) 70%, transparent 85%),
+                repeating-conic-gradient(from 20deg at 50% 50%, rgba(255,255,255,0.05) 0deg, rgba(100,150,255,0.2) 40deg, transparent 60deg, transparent 180deg);
+            box-shadow: 0 0 80px rgba(80,120,255,0.4), inset 0 0 40px rgba(0,0,20,0.8);
+            transform: rotate(25deg); filter: contrast(1.2) drop-shadow(0 0 15px rgba(100,150,255,0.3));
+        }
+        .css-milkyway::before { 
+            content: ''; position: absolute; top: 35%; left: 25%; width: 50%; height: 30%;
+            background: radial-gradient(ellipse at center, #fff 10%, rgba(255,210,120,0.9) 50%, transparent 100%);
+            transform: rotate(-20deg); filter: blur(4px); box-shadow: 0 0 30px rgba(255,200,100,1);
+        }
+        .css-milkyway::after { 
+            content: ''; position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            border-radius: 50%; 
+            box-shadow: inset 10px 10px 20px rgba(0,0,0,0.6), inset -10px -10px 20px rgba(0,0,0,0.6);
+            background: radial-gradient(circle at 80% 50%, rgba(255,100,150,0.2) 0%, transparent 20%),
+                        radial-gradient(circle at 20% 50%, rgba(100,200,255,0.2) 0%, transparent 20%);
+            filter: blur(2px);
+        }
+
+        /* 2. 안드로메다 은하 */
+        .css-andromeda {
+            width: 330px; height: 100px; border-radius: 50%; position: relative;
+            background: radial-gradient(ellipse at center, rgba(255,250,230,1) 0%, rgba(220,230,255,0.8) 20%, rgba(150,180,255,0.4) 50%, transparent 80%);
+            box-shadow: 0 0 100px rgba(120,160,255,0.3), 
+                        inset 35px -15px 30px rgba(5,5,10,0.9), 
+                        inset -30px 10px 25px rgba(5,5,10,0.7),
+                        inset 60px -25px 40px rgba(0,0,0,0.6);
+            transform: rotate(-35deg); filter: contrast(1.1);
+        }
+        .css-andromeda::before { 
+            content: ''; position: absolute; top: -10%; left: -5%; width: 110%; height: 120%;
+            border-radius: 50%; 
+            border: 4px solid rgba(130,180,255,0.2); border-left-color: rgba(130,180,255,0.5); border-right-color: transparent;
+            filter: blur(3px);
+        }
+        .css-andromeda::after { 
+            content: ''; position: absolute; top: 120%; left: 20%; width: 30px; height: 30px; border-radius: 50%;
+            background: radial-gradient(circle, #fff 10%, rgba(255,230,200,0.8) 50%, transparent 80%);
+            box-shadow: 0 0 20px rgba(255,255,255,0.8), 200px -150px 30px 10px rgba(200,220,255,0.4);
+        }
+
+        /* 3. 솜브레로 은하 */
+        .css-sombrero {
+            width: 270px; height: 70px; border-radius: 50%; position: relative;
+            background: radial-gradient(ellipse at center, rgba(255,255,255,1) 5%, rgba(255,220,150,0.9) 25%, rgba(180,120,50,0.4) 60%, transparent 80%);
+            box-shadow: 0 0 90px rgba(255,200,100,0.5); transform: rotate(10deg);
+        }
+        .css-sombrero::after { 
+            content: ''; position: absolute; top: 50%; left: -5%; width: 110%; height: 12px;
+            background: linear-gradient(to right, transparent 0%, rgba(0,0,0,0.9) 15%, #000 50%, rgba(0,0,0,0.9) 85%, transparent 100%);
+            border-radius: 50%; 
+            box-shadow: 0 4px 15px rgba(0,0,0,1), 0 -4px 20px rgba(255,230,150,1); 
+            transform: translateY(-50%); filter: contrast(1.5);
+        }
+        .css-sombrero::before { 
+            content: ''; position: absolute; top: -65px; left: 50%; width: 130px; height: 130px;
+            background: radial-gradient(circle, rgba(255,255,255,1) 5%, rgba(255,220,120,0.6) 30%, transparent 70%);
+            transform: translateX(-50%); border-radius: 50%; z-index: -1;
+            box-shadow: 0 0 50px rgba(255,220,120,0.5);
+        }
+
+        /* 4. 소용돌이 은하 */
+        .css-whirlpool {
+            width: 210px; height: 210px; border-radius: 50%; position: relative;
+            background: 
+                radial-gradient(circle at center, rgba(255,255,255,1) 0%, rgba(255,230,150,1) 8%, transparent 35%),
+                repeating-conic-gradient(from 0deg, transparent 0deg, rgba(80,140,255,0.4) 40deg, transparent 80deg);
+            box-shadow: 0 0 80px rgba(60,120,255,0.6), inset 0 0 50px rgba(5,10,25,0.9); 
+            animation: spin-galaxy 60s linear infinite; filter: contrast(1.2);
+        }
+        @keyframes spin-galaxy { 100% { transform: rotate(360deg); } }
+        .css-whirlpool::before { 
+            content: ''; position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            border-radius: 40% 60% 65% 35%; border: 15px solid rgba(120,180,255,0.6);
+            border-left-color: transparent; border-bottom-color: rgba(255,100,150,0.2); 
+            filter: blur(4px); transform: rotate(15deg);
+            box-shadow: inset 10px -10px 20px rgba(0,0,0,0.7), 10px -10px 20px rgba(100,160,255,0.5);
+        }
+        .css-whirlpool::after { 
+            content: ''; position: absolute; top: -20px; right: -5px; width: 60px; height: 60px; border-radius: 50%;
+            background: radial-gradient(circle, #fff 10%, rgba(255,220,150,0.9) 35%, transparent 75%);
+            box-shadow: -20px 25px 15px rgba(100,180,255,0.5), 0 0 35px rgba(255,200,100,0.8);
+        }
+
+        /* ---------------- 상세 정보 창 (리퀴드 글래스 패널) ---------------- */
+        #galaxy-detail-view, #detail-view {
+            position: fixed; top: 50%; left: 50%;
+            width: 92%; max-width: 1050px; height: 85vh;
+            border-radius: 30px; padding: 45px; z-index: 1000; overflow-y: auto; opacity: 0; pointer-events: none;
+            transition: opacity 0.15s ease, transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            transform: translate(-50%, -45%) scale(0.9); backface-visibility: hidden;
+        }
+        #galaxy-detail-view.active-popup, #detail-view.active-popup { opacity: 1 !important; transform: translate(-50%, -50%) scale(1) !important; pointer-events: auto !important; }
+        #galaxy-detail-view::-webkit-scrollbar, #detail-view::-webkit-scrollbar { width: 8px; }
+        #galaxy-detail-view::-webkit-scrollbar-thumb, #detail-view::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.3); border-radius: 10px; }
+
+        .return-btn, .close-btn { 
+            position: absolute; top: 30px; right: 35px; color: #fff; font-weight: bold; 
+            padding: 10px 20px; border-radius: 20px; cursor: pointer; 
+            transition: all 0.4s cubic-bezier(0.2, 0.8, 0.2, 1); z-index: 101; 
+            will-change: transform;
+        }
+        .close-btn { background: none; border: none; font-size: 2.5rem; top: 25px; padding: 0 10px; text-shadow: 0 2px 10px rgba(0,0,0,0.5); }
+        .return-btn:hover { background: linear-gradient(135deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.05) 100%); transform: translateY(-2px); box-shadow: 0 5px 15px rgba(0,0,0,0.4); }
+        .close-btn:hover { opacity: 1; transform: rotate(90deg) scale(1.2) !important; color: #ff9a9e; }
+        
+        .info-header { border-bottom: 2px solid rgba(255,255,255,0.1); padding-bottom: 20px; margin-bottom: 30px; }
+        .info-header h2 { font-size: 3rem; font-weight: 700; margin-bottom: 10px; }
+        .info-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 25px; }
+        
+        .info-card { 
+            background: rgba(255, 255, 255, 0.05); 
+            padding: 25px; border-radius: 20px; border-left: 5px solid #fff; 
+            border-top: 1px solid rgba(255,255,255,0.05);
+            transition: all 0.4s cubic-bezier(0.2, 0.8, 0.2, 1); 
+            will-change: transform;
+        }
+        .info-card:hover { transform: translateY(-3px); background: rgba(255, 255, 255, 0.1); box-shadow: 0 8px 20px rgba(0,0,0,0.4); }
+        .info-card h3 { font-size: 1.15rem; margin-bottom: 15px; display: flex; align-items: center; gap: 8px; text-shadow: 0 2px 5px rgba(0,0,0,0.5); }
+        .info-card p { font-size: 1.05rem; line-height: 1.8; color: #f0f0f0; word-break: keep-all; white-space: pre-wrap; }
+
+        /* ---------------- [모드 1] 3D 시뮬레이터 ---------------- */
+        #scene-container {
+            position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
+            opacity: 0; transition: opacity 1s ease; z-index: 1; pointer-events: none;
+        }
+        body.app-active:not(.encyclopedia-mode) #scene-container { opacity: 1; pointer-events: auto; }
+        body.encyclopedia-mode #scene-container { opacity: 0 !important; transition: none !important; pointer-events: none; visibility: hidden; }
+        
+        #three-canvas { width: 100%; height: 100%; display: block; outline: none; cursor: grab; }
+        #three-canvas:active { cursor: grabbing; }
+
+        #labels-container { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; overflow: hidden; }
+        .planet-label-3d {
+            position: absolute; transform: translate(-50%, -50%);
+            font-size: 15px; font-weight: 700; color: #ffffff; white-space: nowrap; text-align: center; 
+            padding: 8px 18px; border-radius: 30px; 
+            pointer-events: auto; cursor: pointer; transition: all 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
+            will-change: transform;
+        }
+        .planet-label-3d:hover { background: linear-gradient(135deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.05) 100%); transform: translate(-50%, -50%) scale(1.1); box-shadow: 0 8px 15px rgba(0,0,0,0.4); }
+
+        #system-control { position: fixed; top: 120px; left: 50%; transform: translateX(-50%); z-index: 20; display: none; align-items: center; gap: 20px; padding: 12px 30px; border-radius: 40px; opacity: 0; transition: opacity 0.5s ease; }
+        #system-control.visible { opacity: 1; }
+        
+        .back-btn-3d { 
+            background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.2); 
+            border-radius: 50%; width: 45px; height: 45px; color: white; font-size: 1.2rem; 
+            cursor: pointer; transition: all 0.4s cubic-bezier(0.2, 0.8, 0.2, 1); 
+            display: flex; justify-content: center; align-items: center; will-change: transform; 
+            line-height: 1;
+        }
+        .back-btn-3d:hover { background: rgba(255,255,255,0.15); transform: scale(1.1); box-shadow: 0 5px 15px rgba(0,0,0,0.4); }
+        
+        #system-title-text { font-size: 1.5rem; font-weight: 700; color: #fff; text-shadow: 0 2px 5px rgba(0,0,0,0.8); }
+
+        #drag-hint { position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%); color: rgba(255,255,255,0.9); font-size: 1.1rem; letter-spacing: 1px; pointer-events: none; opacity: 0; transition: opacity 0.5s ease; z-index: 5; text-shadow: 0 2px 5px rgba(0,0,0,0.8); }
+        #drag-hint.show { opacity: 1; animation: pulse 2s infinite; }
+        @keyframes pulse { 0%, 100% { transform: translateX(-50%) scale(1); opacity: 0.6; } 50% { transform: translateX(-50%) scale(1.05); opacity: 1; } }
+
+        /* ---------------- [모드 2] 2D 도감 뷰 ---------------- */
+        #encyclopedia-view {
+            position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
+            background: rgba(0, 0, 0, 0.2); 
+            z-index: 40; opacity: 0; pointer-events: none; transition: opacity 0.6s ease;
+            display: flex; flex-direction: column; align-items: center; padding-top: 130px; overflow-y: auto; overflow-x: hidden;
+        }
+        body.app-active.encyclopedia-mode #encyclopedia-view { opacity: 1; pointer-events: auto; }
+        #encyclopedia-view::-webkit-scrollbar { width: 10px; }
+        #encyclopedia-view::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.3); border-radius: 10px; }
+
+        .card-container { display: flex; flex-wrap: wrap; justify-content: center; gap: 35px; max-width: 1100px; margin: 0 auto; padding: 20px 20px 100px 20px; }
+        #selection-view { display: none; flex-direction: column; align-items: center; width: 100%; }
+        .section-header { display: flex; align-items: center; gap: 20px; margin-bottom: 40px; opacity: 0; transform: translateY(-20px); transition: opacity 0.4s ease, transform 0.4s ease; }
+        .visible-view .section-header { opacity: 1; transform: translateY(0); }
+        .section-header h2 { font-size: 2.8rem; font-weight: 700; color: #fff; text-shadow: 0 4px 15px rgba(0,0,0,0.6); }
+        .planet-wrapper { opacity: 0; transform: translateY(30px); transition: opacity 0.3s ease, transform 0.3s ease; }
+        .visible-view .planet-wrapper { opacity: 1; transform: translateY(0); transition: opacity 0.5s ease, transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); transition-delay: calc(var(--i) * 0.05s); }
+
+        .planet-card {
+            width: 170px; height: 240px; 
+            border-radius: 25px; 
+            display: flex; flex-direction: column; justify-content: center; align-items: center; 
+            cursor: pointer; position: relative; 
+            transition: all 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
+            transform: translateZ(0); backface-visibility: hidden;
+            will-change: transform; 
+            backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+        }
+        .planet-card:hover { 
+            background: linear-gradient(135deg, rgba(255, 255, 255, 0.15) 0%, rgba(255, 255, 255, 0.05) 100%);
+            box-shadow: 0 15px 30px rgba(0,0,0,0.5), inset 0 2px 10px rgba(255,255,255,0.2); 
+            border-color: rgba(255, 255, 255, 0.4);
+            animation: float-card 2.5s infinite ease-in-out; 
+        }
+
+        .planet-card:hover .planet-icon { 
+            animation: icon-float 2.5s infinite ease-in-out; 
+            box-shadow: 0 15px 25px rgba(0,0,0,0.5), inset -5px -5px 10px rgba(0,0,0,0.4), 0 0 15px rgba(255,255,255,0.2) !important; 
+        }
+        @keyframes float-card { 0%, 100% { transform: translate3d(0, -5px, 0) scale(1.03); } 50% { transform: translate3d(0, -12px, 0) scale(1.03); } }
+        @keyframes icon-float { 0%, 100% { transform: translate3d(0, -5px, 0) scale(calc(var(--icon-scale, 1) * 1.05)); } 50% { transform: translate3d(0, -15px, 0) scale(calc(var(--icon-scale, 1) * 1.05)); } }
+        
+        .card-label { font-size: 1.15rem; font-weight: 700; letter-spacing: 2px; color: #fff; text-shadow: 0 4px 8px rgba(0,0,0,0.8); text-align: center; margin-top: 5px; }
+
+        .planet-icon { border-radius: 50%; position: relative; margin-bottom: 20px; box-shadow: inset -10px -10px 20px rgba(0,0,0,0.6), 0 0 15px rgba(255,255,255,0.1); display: flex; justify-content: center; align-items: center; transition: transform 0.4s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.3s ease; z-index: 2; will-change: transform; }
+        .icon-sun { width: 140px; height: 140px; background: radial-gradient(circle at 30% 30%, #ffffff, #ffde00, #ff5500); box-shadow: 0 0 40px rgba(255, 150, 0, 0.8), inset -10px -10px 20px rgba(0,0,0,0.2); }
+        .icon-mercury { width: 28px; height: 28px; background: radial-gradient(circle at 30% 30%, #d4d4d4, #8c8c8c, #333333); }
+        .icon-venus { width: 52px; height: 52px; background: radial-gradient(circle at 30% 30%, #ffebc2, #d49a4f, #8a5723); }
+        .icon-earth { width: 55px; height: 55px; background: radial-gradient(circle at 30% 30%, #5ce1e6, #005c97, #001a33); }
+        .icon-earth::after { content: ''; position: absolute; width: 60%; height: 50%; top: 20%; left: 10%; background: rgba(40, 199, 111, 0.5); border-radius: 40% 60% 70% 30%; filter: blur(2px); pointer-events: none; }
+        .icon-mars { width: 36px; height: 36px; background: radial-gradient(circle at 30% 30%, #ff8a66, #c24b2b, #5e1809); }
+        .icon-jupiter { width: 110px; height: 110px; background: linear-gradient(15deg, #a46d3e 0%, #e2cda7 20%, #c9957a 40%, #e2cda7 60%, #c88b3a 80%, #a46d3e 100%); box-shadow: inset -15px -15px 25px rgba(0,0,0,0.7); }
+        .icon-saturn { width: 95px; height: 95px; background: radial-gradient(circle at 30% 30%, #f4d093, #c5a472, #6b5535); }
+        .icon-saturn::before { content: ''; position: absolute; width: 220%; height: 220%; border: 5px solid rgba(210, 190, 140, 0.6); border-radius: 50%; transform: rotateX(75deg) rotateY(15deg); box-shadow: 0 0 5px rgba(0,0,0,0.5), inset 0 0 5px rgba(0,0,0,0.5); pointer-events: none; }
+        .icon-uranus { width: 75px; height: 75px; background: radial-gradient(circle at 30% 30%, #c4f0ff, #5fc3e4, #1b5b73); }
+        .icon-uranus::before { content: ''; position: absolute; width: 180%; height: 180%; border: 3px solid rgba(255, 255, 255, 0.2); border-radius: 50%; transform: rotateY(75deg) rotateX(10deg); pointer-events: none; }
+        .icon-neptune { width: 73px; height: 73px; background: radial-gradient(circle at 30% 30%, #6b8cff, #1d40db, #08124d); }
+        .icon-moon { width: 20px; height: 20px; background: radial-gradient(circle at 30% 30%, #f0f0f0, #a0a0a0, #404040); }
+        .icon-phobos { width: 14px; height: 10px; border-radius: 40% 60% 50% 40%; background: radial-gradient(circle at 30% 30%, #8b7d72, #5c5249, #2b2520); }
+        .icon-deimos { width: 10px; height: 8px; border-radius: 50% 40% 60% 50%; background: radial-gradient(circle at 30% 30%, #a29a92, #6b635c, #3a3430); }
+        .icon-io { width: 24px; height: 24px; background: radial-gradient(circle at 30% 30%, #f7dc6f, #d35400, #78281f); }
+        .icon-europa { width: 22px; height: 22px; background: radial-gradient(circle at 30% 30%, #fdfefe, #d5dbdb, #839192); }
+        .icon-ganymede { width: 34px; height: 34px; background: radial-gradient(circle at 30% 30%, #b2babb, #717d7e, #2c3e50); }
+        .icon-callisto { width: 32px; height: 32px; background: radial-gradient(circle at 30% 30%, #935116, #512e0b, #170d03); }
+        .icon-titan { width: 34px; height: 34px; background: radial-gradient(circle at 30% 30%, #f5cba7, #d35400, #6e2c00); filter: drop-shadow(0 0 6px rgba(211, 84, 0, 0.6)); }
+        .icon-titania { width: 18px; height: 18px; background: radial-gradient(circle at 30% 30%, #e5e8e8, #99a3a4, #4d5656); }
+        .icon-triton { width: 20px; height: 20px; background: radial-gradient(circle at 30% 30%, #fadbd8, #cd6155, #641e16); }
+        .icon-pluto { width: 16px; height: 16px; background: radial-gradient(circle at 30% 30%, #fcf0e3, #c5a88e, #574635); box-shadow: 0 0 10px rgba(255,255,255,0.1); }
+
+        /* ✅ 수정됨: 명왕성 이스터에그 아이콘이 쪼그라들지 않도록 크기 강제 지정 및 복구 */
+        #easter-egg-pluto { position: fixed; bottom: 25px; right: 25px; cursor: pointer; z-index: 50; opacity: 0; pointer-events: none; transition: opacity 0.8s ease; will-change: transform; }
+        body.app-active #easter-egg-pluto { opacity: 0.65; pointer-events: auto; }
+        body.app-active #easter-egg-pluto:hover { opacity: 1; transform: scale(1.1); transition: all 0.4s cubic-bezier(0.2, 0.8, 0.2, 1); }
+        #easter-egg-pluto:active { transform: scale(0.95); transition: all 0.25s cubic-bezier(0.2, 0.8, 0.2, 1); filter: brightness(0.85); }
+        #easter-egg-pluto .icon-pluto { width: 40px !important; height: 40px !important; margin-bottom: 0 !important; }
+
+    </style>
+</head>
+<body>
+
+    <div id="nebula-bg"></div>
+    <div id="andromeda-blur"></div>
+    <canvas id="canvas-stars"></canvas>
+
+    <header id="main-header">
+        <h1 id="main-title">Solar System Explorer</h1>
+        <p>태양을 중심으로 펼쳐지는 행성과 위성의 세계</p>
+    </header>
+
+    <button id="andromeda-btn" class="liquid-glass-panel" onclick="startWarpSequence()"><span>🌌</span> 다른 은하 탐사하기</button>
+
+    <div id="mode-selection">
+        <div class="mode-btn liquid-glass-panel" onclick="startAppMode('planet')">
+            <span class="mode-icon">🌍</span>
+            <div style="text-align: center;">
+                <div class="mode-title">플래닛 뷰 (3D)</div>
+                <div class="mode-desc">마우스를 드래그하여 3D 우주 공간과 실시간 궤도 공전을 감상하세요.</div>
+            </div>
+        </div>
+        <div class="mode-btn liquid-glass-panel" onclick="startAppMode('encyclopedia')">
+            <span class="mode-icon">📖</span>
+            <div style="text-align: center;">
+                <div class="mode-title">도감 모드</div>
+                <div class="mode-desc">모든 행성과 위성의 상세 백과사전을 열람하세요.</div>
+            </div>
+        </div>
+    </div>
+
+    <button id="home-btn" class="liquid-glass-panel" onclick="returnToHome()"><span>🏠</span> 처음으로 돌아가기</button>
+
+    <!-- 🚀 워프 스크린 -->
+    <div id="warp-transition">
+        <div id="starfield"></div>
+        <div class="warp-text" id="warp-text">심우주로 워프 중...</div>
+    </div>
+
+    <!-- 🌌 자유 부유 은하 탐사 뷰 -->
+    <div id="galaxy-universe-view">
+        <div id="andromeda-bg-stars"></div> 
+        <button class="return-btn liquid-glass-panel" onclick="returnFromGalaxyExplorer()">&#8617; 태양계로 돌아가기</button>
+        
+        <!-- 1. 우리 은하 -->
+        <div class="floating-galaxy-wrapper" style="top: 25%; left: 20%; animation-duration: 7s;" onclick="openGalaxyDetailFast('milkyway')">
+            <div class="galaxy-grow-container gal-delay-1">
+                <div class="css-milkyway"></div>
+                <div class="gal-name">우리 은하</div>
+            </div>
+        </div>
+
+        <!-- 2. 안드로메다 은하 -->
+        <div class="floating-galaxy-wrapper" style="top: 60%; left: 65%; animation-duration: 9s; animation-direction: alternate-reverse;" onclick="openGalaxyDetailFast('andromeda')">
+            <div class="galaxy-grow-container gal-delay-2">
+                <div class="css-andromeda"></div>
+                <div class="gal-name">안드로메다 은하</div>
+            </div>
+        </div>
+
+        <!-- 3. 솜브레로 은하 -->
+        <div class="floating-galaxy-wrapper" style="top: 70%; left: 25%; animation-duration: 8s;" onclick="openGalaxyDetailFast('sombrero')">
+            <div class="galaxy-grow-container gal-delay-3">
+                <div class="css-sombrero"></div>
+                <div class="gal-name">솜브레로 은하</div>
+            </div>
+        </div>
+
+        <!-- 4. 소용돌이 은하 -->
+        <div class="floating-galaxy-wrapper" style="top: 20%; left: 75%; animation-duration: 6s; animation-direction: alternate-reverse;" onclick="openGalaxyDetailFast('whirlpool')">
+            <div class="galaxy-grow-container gal-delay-4">
+                <div class="css-whirlpool"></div>
+                <div class="gal-name">소용돌이 은하</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 클릭 즉시 열리는 은하 상세 정보 창 -->
+    <div id="galaxy-detail-view" class="liquid-glass-panel">
+        <button class="return-btn liquid-glass-panel" onclick="closeGalaxyDetail()">&#8617; 은하 목록으로</button>
+        <div class="info-header"><h2 id="gal-title">은하 이름</h2></div>
+        <div class="info-grid">
+            <div class="info-card" id="gcard-origin"><h3 style="color: #ffb7b2;">📜 이름의 유래</h3><p></p></div>
+            <div class="info-card" id="gcard-physical"><h3 style="color: #a0e8af;">📏 크기 및 질량</h3><p></p></div>
+            <div class="info-card" id="gcard-distance"><h3 style="color: #ffc482;">📍 거리와 위치</h3><p></p></div>
+            <div class="info-card" id="gcard-satellite"><h3 style="color: #e2f0cb;">🌕 위성 은하</h3><p></p></div>
+            <div class="info-card" id="gcard-appearance"><h3 style="color: #b5ead7;">🎨 모양과 특징</h3><p></p></div>
+            <div class="info-card" id="gcard-cycle"><h3 style="color: #ffdac1;">⏳ 공전과 궤도</h3><p></p></div>
+            <div class="info-card" id="gcard-blackhole"><h3 style="color: #c7ceea;">🛡️ 중심부 블랙홀</h3><p></p></div>
+            <div class="info-card" id="gcard-stars"><h3 style="color: #fff5ba;">✨ 구성과 별의 수</h3><p></p></div>
+            <div class="info-card" id="gcard-future"><h3 style="color: #fca3b7;">🌌 은하의 미래</h3><p></p></div>
+        </div>
+    </div>
+
+    <!-- 3D 시뮬레이터 -->
+    <div id="scene-container">
+        <div id="system-control" class="liquid-glass-panel">
+            <button class="back-btn-3d" onclick="backToMain3D()">←</button>
+            <span id="system-title-text">지구 시스템</span>
+        </div>
+        <canvas id="three-canvas"></canvas>
+        <div id="labels-container"></div>
+    </div>
+    <div id="drag-hint">[ 좌클릭: 회전 / 우클릭: 이동 / 휠: 줌인 ]</div>
+
+    <!-- 2D 도감 뷰 -->
+    <div id="encyclopedia-view">
+        <div id="encyclopedia-main" class="card-container"></div>
+        <div id="selection-view">
+            <div class="section-header">
+                <button class="back-btn-3d liquid-glass-panel" onclick="hideEncyclopediaSelection()" style="width: 55px; height: 55px;">←</button>
+                <h2 id="selection-title">시스템</h2>
+            </div>
+            <div id="selection-cards" class="card-container" style="padding: 0;"></div>
+        </div>
+    </div>
+
+    <!-- 명왕성 이스터에그 -->
+    <div id="easter-egg-pluto" onclick="openDetailPanel('pluto')" title="명왕성"><div class="planet-icon icon-pluto"></div></div>
+
+    <!-- 일반 상세 정보 창 -->
+    <div id="detail-view" class="liquid-glass-panel">
+        <button class="close-btn" onclick="closeDetailPanel()">&times;</button>
+        <div class="info-header"><h2 id="title">행성 이름</h2></div>
+        <div class="info-grid">
+            <div class="info-card" id="card-origin"><h3 style="color: #ffb7b2;">📜 이름의 유래</h3><p></p></div>
+            <div class="info-card" id="card-physical"><h3 style="color: #a0e8af;">📏 물리적 특징</h3><p></p></div>
+            <div class="info-card" id="card-atmos"><h3 style="color: #ffc482;">🌡️ 온도 및 대기</h3><p></p></div>
+            <div class="info-card" id="card-satellite"><h3 style="color: #e2f0cb;">🌕 위성 정보</h3><p></p></div>
+            <div class="info-card" id="card-color"><h3 style="color: #b5ead7;">🎨 색상과 외형</h3><p></p></div>
+            <div class="info-card" id="card-cycle"><h3 style="color: #ffdac1;">⏳ 활동 주기</h3><p></p></div>
+            <div class="info-card" id="card-magnet"><h3 style="color: #c7ceea;">🛡️ 자기권</h3><p></p></div>
+            <div class="info-card" id="card-birth"><h3 style="color: #fff5ba;">✨ 탄생과 기원</h3><p></p></div>
+            <div class="info-card" id="card-future"><h3 style="color: #fca3b7;">🌌 행성의 미래</h3><p></p></div>
+        </div>
+    </div>
+
+    <script>
+        // 1. 배경 별무리
+        const bgCanvas = document.getElementById('canvas-stars');
+        const bgCtx = bgCanvas.getContext('2d');
+        let bgStars = [];
+        function initBgStars() {
+            bgCanvas.width = window.innerWidth; bgCanvas.height = window.innerHeight; bgStars = [];
+            for (let i = 0; i < 300; i++) { bgStars.push({ x: Math.random() * bgCanvas.width, y: Math.random() * bgCanvas.height, size: Math.random() * 2, opacity: Math.random(), speed: Math.random() * 0.02 + 0.01 }); }
+        }
+        function drawBgStars() {
+            bgCtx.clearRect(0, 0, bgCanvas.width, bgCanvas.height);
+            bgStars.forEach(s => { bgCtx.beginPath(); bgCtx.arc(s.x, s.y, s.size, 0, Math.PI * 2); bgCtx.fillStyle = `rgba(255, 255, 255, ${Math.abs(Math.sin(s.opacity))})`; bgCtx.fill(); s.opacity += s.speed; });
+            requestAnimationFrame(drawBgStars);
+        }
+        window.addEventListener('resize', initBgStars); initBgStars(); drawBgStars();
+
+        // 2. 태양계 데이터베이스
+        const systemMap = {
+            sun: ['sun'], mercury: ['mercury'], venus: ['venus'], earth: ['earth', 'moon'], moon: ['moon'], mars: ['mars', 'phobos', 'deimos'],
+            jupiter: ['jupiter', 'io', 'europa', 'ganymede', 'callisto'], saturn: ['saturn', 'titan'], uranus: ['uranus', 'titania'], neptune: ['neptune', 'triton']
+        };
+
+        const data = {
+            sun: { title: "태양 (Sun)", color: "#ffcc00", origin: "라틴어 'Sol'과 고대 그리스어 'Helios'에서 유래했습니다. 태양계의 중심이자 유일한 항성(G형 주계열성)입니다.", physical: "지름: 1,392,700 km (지구의 109배)\n질량: 태양계 전체 질량의 99.86%\n표면 중력: 274 m/s² (지구의 약 28배)", atmos: "표면 온도: 약 5,500°C\n중심핵 온도: 약 1,500만°C\n구성: 수소(73.46%), 헬륨(24.85%), 산소, 탄소 등 미량 원소", satellite: "직접적인 위성은 없으나, 8개의 행성과 5개의 왜소행성, 수백만 개의 소행성과 혜성들이 태양의 중력에 묶여 공전합니다.", appearance: "가스(플라즈마)로 이루어진 완벽한 구형에 가깝습니다. 표면에는 주변보다 온도가 낮아 검게 보이는 '흑점(Sunspot)'과 플라즈마 대기가 분출하는 '홍염(Prominence)'이 관측됩니다.", cycle: "기체로 이루어져 위도에 따라 자전 속도가 다릅니다(차등 자전). 적도는 약 25일, 극지방은 약 35일이 걸립니다. 태양 자체는 우리 은하 중심을 2억 2천만 년 주기로 공전합니다.", magnet: "강력하고 복잡한 자기장을 지니며, 이 자기장의 꼬임과 붕괴가 태양 플레어와 코로나 질량 방출(CME)을 일으킵니다. 태양의 자기장 주기는 11년입니다.", birth: "약 46억 년 전, 거대한 분자 구름(태양 성운)의 중력 붕괴로 형성되었습니다.", future: "현재 수명을 절반 정도 보냈으며, 약 50억 년 후 중심핵의 수소가 고갈되면 적색 거성으로 부풀어 올라 지구 궤도까지 집어삼킨 뒤, 최종적으로 행성상 성운과 백색 왜성이 되어 생을 마감합니다." },
+            mercury: { title: "수성 (Mercury)", color: "#b8b8b8", origin: "태양 주위를 가장 빠르게 도는 모습에서 로마 신화의 발 빠른 전령의 신 '메르쿠리우스(Mercury)'의 이름이 붙었습니다.", physical: "지름: 4,880 km (태양계 행성 중 가장 작음)\n밀도: 5.42 g/cm³ (지구에 이어 두 번째로 높음)\n특징: 거대한 철 중심핵이 행성 부피의 42%를 차지합니다.", atmos: "온도: 낮 430°C, 밤 -180°C (태양계에서 일교차가 가장 큼)\n대기: 매우 얇은 외기권(Exosphere)만 존재하며, 태양풍에 의해 산소, 나트륨, 수소, 헬륨이 흩날립니다.", satellite: "위성이나 고리가 없습니다. 태양의 강력한 중력장 때문에 안정적인 위성 궤도를 유지할 수 없습니다.", appearance: "대기가 없어 운석 충돌의 흔적인 크레이터(Crater)가 표면 전체를 덮고 있어 달과 매우 비슷하게 생겼습니다. 칼로리스 분지(Caloris Basin)라는 거대한 충돌구가 특징입니다.", cycle: "공전 주기: 88일\n자전 주기: 58.6일 (공전과 자전이 3:2 공명을 이룹니다.)", magnet: "지구 자기장 강도의 약 1.1% 수준인 쌍극자 자기장을 가지고 있습니다. 이는 수성 내부의 부분적으로 액체 상태인 철 코어가 다이나모 작용을 일으키기 때문으로 추정됩니다.", birth: "약 45억 년 전 태양계 형성 초기, 무거운 암석과 금속 물질들이 뭉쳐 형성되었습니다. 거대한 충돌로 가벼운 지각의 대부분이 날아갔다는 가설이 유력합니다.", future: "자체적인 지질 활동은 이미 오래전에 멈춘 죽은 행성입니다. 훗날 태양이 적색 거성으로 팽창할 때 가장 먼저 태양의 대기 속으로 흡수되어 증발할 운명입니다." },
+            venus: { title: "금성 (Venus)", color: "#ffcc80", origin: "밤하늘에서 가장 밝고 아름답게 빛나 로마 신화의 미와 사랑의 여신 '비너스(Venus)'의 이름을 땄습니다. 한자어로는 샛별(태백성)이라 불립니다.", physical: "지름: 12,104 km\n밀도: 5.24 g/cm³\n특징: 크기와 질량, 내부 구조가 지구와 매우 비슷하여 '지구의 쌍둥이' 행성이라고 불립니다.", atmos: "표면 온도: 평균 464°C (납이 녹는 온도, 수성보다 뜨거움)\n대기: 지구 대기압의 92배에 달하는 엄청난 압력을 지녔으며, 96.5%의 이산화탄소와 3.5%의 질소, 그리고 황산 구름층으로 이루어져 극단적인 온실효과가 발생합니다.", satellite: "위성이 없습니다.", appearance: "우주에서 보면 두꺼운 황산 구름층이 태양빛을 반사하여 매끄러운 옅은 노란색 구슬처럼 보입니다. 표면은 광활한 화산 평원과 두 개의 거대한 대륙(이슈타르 테라, 아프로디테 테라)으로 이루어져 있습니다.", cycle: "공전 주기: 225일\n자전 주기: 243일 (태양계 행성 중 유일하게 자전이 공전보다 길며, 다른 행성들과 반대 방향인 동에서 서로 자전합니다.)", magnet: "지구와 달리 내부 외핵의 대류 현상이 없거나 자전 속도가 너무 느려서 고유의 내부 자기장이 형성되지 않았습니다. 대신 태양풍과 전리층이 부딪혀 생기는 미약한 유도 자기장만 있습니다.", birth: "지구와 비슷한 시기에 비슷한 원시 물질들로 형성되었습니다. 초기에는 바다가 있었을 것으로 추정되나, 태양에 가까워 수분이 모두 증발하면서 온실효과가 폭주했습니다.", future: "현재도 활화산이 존재할 가능성이 높으며, 지각이 천천히 변동하고 있습니다. 수십억 년 뒤 태양이 팽창하면 가장 먼저 표면이 녹아내리고 결국 태양에 흡수될 것입니다." },
+            earth: { title: "지구 (Earth)", color: "#4facfe", origin: "고대 게르만어 'Erda(땅, 흙)'에서 유래한 'Earth'를 사용합니다. 태양계 행성 중 유일하게 그리스/로마 신화의 신 이름을 따지 않은 행성입니다.", physical: "지름: 12,742 km\n밀도: 5.51 g/cm³ (태양계에서 밀도가 가장 높은 천체)\n특징: 표면의 71%가 액체 상태의 물(바다)로 덮여 있는 암석형 행성 중 가장 큰 행성입니다.", atmos: "평균 표면 온도: 15°C\n대기 구성: 질소 78%, 산소 21%, 아르곤 0.9%, 온실가스 등.\n이 절묘한 대기 성분과 오존층이 우주 방사선을 막고 적절한 온도를 유지해 줍니다.", satellite: "모행성 대비 크기 비율이 가장 큰 유일한 자연 위성, '달(Moon)'을 거느리고 있습니다.", appearance: "우주에서 바라보면 짙은 푸른색의 바다, 소용돌이치는 하얀 구름, 그리고 다채로운 갈색과 녹색의 대륙이 어우러진 태양계에서 가장 아름다운 '푸른 구슬(Blue Marble)'의 모습입니다.", cycle: "공전 주기: 365.24일\n자전 주기: 약 23시간 56분\n자전축이 23.44도 기울어져 있어 뚜렷한 사계절의 변화가 생깁니다.", magnet: "액체 상태인 철과 니켈로 이루어진 외핵의 대류(다이나모 이론)로 인해 강력하고 안정적인 자기장이 형성되어 있습니다. 이 자기권은 치명적인 태양풍을 막아주는 방패 역할을 합니다.", birth: "약 45억 4천만 년 전, 원시 태양을 돌던 먼지와 가스, 암석 파편들이 강착(Accretion) 과정을 거쳐 뭉치면서 탄생했습니다.", future: "약 10억~20억 년 후 태양의 광도가 증가하면 표면 온도가 상승하여 바다가 끓어 증발하고, 금성과 같은 극단적인 온실효과가 발생하여 모든 생명체가 멸종하게 될 것으로 예측됩니다." },
+            moon: { title: "달 (Moon)", color: "#e0e0e0", origin: "순우리말 '달' 또는 라틴어 'Luna'에서 유래. 지구의 하나뿐인 자연 위성입니다.", physical: "지름: 약 3,474 km (지구 지름의 1/4)\n표면 중력: 지구의 약 1/6 (약 1.62 m/s²)\n특징: 태양계의 위성 중 모행성(지구) 대비 크기 비율이 가장 큽니다.", atmos: "표면 온도: 적도 부근 낮 최고 120°C, 밤 최저 -130°C\n대기: 우주 진공에 가까운 극히 희박한 외기권만 존재하여 하늘이 항상 검게 보이며 소리가 전달되지 않습니다.", satellite: "지구의 위성이므로 별도의 자연 위성을 가질 수 없습니다.", appearance: "운석이 충돌해 파인 수많은 밝은 '크레이터(고지대)'와 과거 용암이 분출해 굳어진 평평하고 어두운 현무암 지대인 '달의 바다(Lunar maria)'로 이루어져 있습니다.", cycle: "공전 주기와 자전 주기가 27.3일로 완전히 일치합니다. 이러한 '조석 고정(Tidal locking)' 현상 때문에 지구에서는 항상 달의 같은 앞면만 볼 수 있습니다.", magnet: "내부의 코어가 굳어버려 현재는 전 지구적인 고유 자기장이 없습니다. 다만 표면 암석에 국지적인 잔류 자기장만이 미약하게 존재합니다.", birth: "약 45억 년 전, 갓 태어난 원시 지구에 화성 크기의 천체(테이아)가 비스듬히 충돌했고, 그때 우주로 튕겨 나간 엄청난 양의 파편들이 다시 뭉쳐 달이 형성되었다는 '거대 충돌설'이 가장 유력합니다.", future: "지구의 바다에 조수간만의 차를 일으키며 조석 마찰 에너지를 잃게 하여, 1년에 약 3.8cm씩 지구로부터 서서히 멀어지고 있습니다. 수십억 년 뒤에는 지구에서 개기일식을 볼 수 없게 됩니다." },
+            mars: { title: "화성 (Mars)", color: "#ff6b6b", origin: "표면의 산화철(녹) 때문에 붉게 보여 피와 전쟁을 연상시킵니다. 이 때문에 로마 신화의 전쟁의 신 '마르스(Mars)'의 이름이 붙었습니다.", physical: "지름: 6,779 km (지구의 절반 크기)\n표면 중력: 지구의 약 38%\n특징: 태양계에서 가장 높은 21km 높이의 화산 '올림푸스 몬스'와 4,000km 길이의 거대한 '마리너스 계곡'이 있습니다.", atmos: "평균 온도: -65°C\n대기: 지구 대기압의 1%도 되지 않는 매우 희박한 대기를 지니며, 95%가 이산화탄소로 이루어져 있습니다. 이로 인해 보온 효과가 없어 밤에는 기온이 극도로 떨어집니다.", satellite: "감자 모양의 작고 불규칙한 소행성급 위성인 '포보스(Phobos)'와 '데이모스(Deimos)' 두 개를 가지고 있습니다.", appearance: "표면이 미세한 산화철 먼지로 덮여 있어 전체적으로 붉은색과 주황색 띠를 띱니다. 남극과 북극에는 물 얼음과 드라이아이스로 이루어진 하얀 극관(Polar Ice Caps)이 있습니다.", cycle: "공전 주기: 약 687일\n자전 주기: 24시간 37분 (지구와 매우 유사)\n자전축이 약 25도 기울어져 있어 지구처럼 계절의 변화가 뚜렷하게 나타납니다.", magnet: "수십억 전 전에는 코어가 살아있어 강력한 자기장이 있었으나 내부가 식으면서 다이나모가 정지하여 자기장이 소멸했습니다. 현재는 희미한 지각의 잔류 자기장만 남아 태양풍에 대기가 깎여나가고 있습니다.", birth: "지구와 같은 시기에 형성되었습니다. 수많은 탐사선의 지질학적 증거에 따르면 초기 화성(약 30~40억 년 전)에는 따뜻하고 두꺼운 대기가 있었고 표면에 강, 호수, 바다가 존재했던 것으로 추정됩니다.", future: "안쪽 위성인 포보스가 조석력에 의해 화성 표면으로 점차 끌려 내려오고 있습니다. 약 5천만 년 후 화성의 중력(로슈 한계)에 의해 산산조각이 나서 토성처럼 아름다운 암석 고리를 형성할 시기입니다." },
+            jupiter: { title: "목성 (Jupiter)", color: "#e8c39e", origin: "그 엄청난 크기와 압도적인 질량 때문에 로마 신화의 최고 신인 '주피터(Jupiter, 그리스 신화의 제우스)'의 이름을 따왔습니다.", physical: "지름: 139,820 km (지구 지름의 11배)\n질량: 태양계의 다른 모든 행성들을 합친 것보다 2.5배 더 무거운 '행성의 왕'입니다.", atmos: "구름 상층부 온도: 약 -110°C\n대기: 수소 90%와 헬륨 10%로 구성되어 태양과 성분이 비슷합니다. 남반구에는 지구 3개가 들어갈 수 있는, 최소 수백 년간 지속되고 있는 거대한 폭풍인 '대적점(Great Red Spot)'이 있습니다.", satellite: "지금까지 발견된 위성이 95개 이상입니다. 특히 갈릴레오가 발견한 4대 위성(활화산 위성 '이오', 얼음 바다 위성 '유로파', 태양계 최대 위성 '가니메데', 크레이터 천체 '칼리스토')이 유명합니다.", appearance: "암모니아 얼음 결정으로 이루어진 밝은 띠(대, Zone)와 어두운 줄무늬(대, Belt)가 적도를 따라 수평으로 나열되어 아름다운 마블링 같은 외형을 보여줍니다. 얇고 어두운 고리도 가지고 있습니다.", cycle: "공전 주기: 약 11.86년\n자전 주기: 9시간 55분 (태양계에서 가장 자전 속도가 빠르며, 이로 인해 원심력이 발생해 적도 부분이 부풀어 오른 타원체 형태를 띠고 극렬한 제트 기류가 발생합니다.)", magnet: "엄청난 압력에 의해 형성된 내부의 '액체 금속 수소' 층이 빠르게 회전하면서 지구 자기장의 약 14배, 크기로는 태양계 천체 중 가장 거대하고 강력한 자기권을 형성하여 치명적인 방사선을 뿜어냅니다.", birth: "약 46억 년 전 태양계 형성 초기, 태양이 되지 못한 엄청난 양의 잔여 수소와 헬륨 가스를 블랙홀처럼 끌어당겨 최초로 거대하게 성장한 가스 행성입니다.", future: "암석 표면이 없는 가스 행성이므로 표면 풍화가 일어나지 않습니다. 중심부에서 수축하며 발생하는 막대한 내부 열에너지를 우주로 뿜어내면서 영겁의 시간 동안 지금의 거대한 모습을 유지할 것입니다." },
+            saturn: { title: "토성 (Saturn)", color: "#f4d093", origin: "목성(주피터)의 아버지이자 로마 신화의 농업과 시간의 신인 '사투르누스(Saturn, 그리스 신화의 크로노스)'에서 유래했습니다.", physical: "지름: 116,460 km (태양계에서 목성 다음으로 큼)\n밀도: 0.687 g/cm³ (태양계 행성 중 유일하게 물보다 밀도가 낮아, 거대한 수조가 있다면 물에 둥둥 뜰 수 있습니다.)", atmos: "구름 상층부 온도: 약 -140°C\n대기: 목성과 비슷하게 수소(96%)와 헬륨(3%)으로 이루어져 있습니다. 북극에는 지구 두 배 크기의 기이한 '육각형 모양의 소용돌이 제트 기류(Hexagon storm)'가 영구적으로 불고 있습니다.", satellite: "2023년 기준 무려 146개의 위성이 확인되어 태양계 최다 위성 보유 행성입니다. 짙은 대기와 메탄 호수가 있는 '타이탄'과 지하 바다에서 얼음을 뿜어내는 '엔셀라두스'가 핵심 탐사 대상입니다.", appearance: "상층 대기의 암모니아 안개로 인해 본체는 부드럽고 옅은 황금빛(버터색)을 띱니다. 수십억 개의 얼음 조각과 암석 파편으로 이루어진, 태양계에서 가장 크고 눈부시게 밝은 '고리 시스템'을 자랑합니다.", cycle: "공전 주기: 약 29.5년\n자전 주기: 10시간 33분 (목성처럼 매우 빠르게 자전하여 양극이 심하게 납작한 타원형입니다.)", magnet: "다른 행성들과 달리 자전축과 자기축이 거의 완벽하게(0.1도 이내) 일치하는 매우 대칭적인 자기장을 가지고 있습니다. 자기장의 세기는 목성보다는 약하지만 지구보다는 강합니다.", birth: "초기 태양계 외곽의 차가운 온도 속에서 가스와 얼음을 강착하여 형성되었습니다. 아름다운 고리는 위성이나 혜성이 토성의 중력(로슈 한계)에 의해 산산조각이 나 잔해가 흩뿌려진 것으로 추정됩니다.", future: "고리를 이루는 얼음 파편들이 토성의 강력한 중력과 자기장에 이끌려 대기권으로 비처럼 쏟아져 내리는 '고리 비(Ring Rain)' 현상이 진행 중입니다. 약 1억~3억 년 후에는 상징적인 고리가 완전히 사라질 수 있습니다." },
+            uranus: { title: "천왕성 (Uranus)", color: "#5fc3e4", origin: "토성의 아버지이자 그리스 신화의 태초의 하늘의 신 '우라노스(Uranus)'의 이름을 땄습니다.", physical: "지름: 50,724 km\n분류: 목성/토성과 같은 가스 행성이지만, 내부 맨틀이 거대한 압력과 온도를 가진 액체 상태의 물, 암모니아, 메탄 빙상(Ice)으로 이루어져 있어 별도로 '거대 얼음 행성(Ice Giant)'으로 분류됩니다.", atmos: "최저 온도: -224°C (내부 열원이 거의 없어 대기가 태양계 행성 중 가장 차갑습니다.)\n대기 구성: 수소(83%), 헬륨(15%), 그리고 미량의 메탄가스(2%)가 포함되어 있습니다.", satellite: "28개의 위성을 확인했으며, 특이하게도 윌리엄 셰익스피어와 알렉산더 포프의 문학 작품 등장인물에서 이름을 따왔습니다. 티타니아, 오베론, 움브리엘, 아리엘, 미란다가 5대 주요 위성입니다.", appearance: "대기 상층부의 메탄가스가 태양빛 중 붉은 파장을 흡수하고 푸른 파장만 반사하기 때문에, 흠집이나 줄무늬가 거의 없는 매우 매끄러운 옅은 청록색(Cyan/민트색) 구슬처럼 보입니다. 13개의 어두운 고리도 지니고 있습니다.", cycle: "공전 주기: 84년\n자전 주기: 약 17시간 14분\n가장 큰 특징은 자전축이 98도나 심하게 기울어져 있어, 공전 궤도면을 '누워서 데굴데굴 구르듯이' 돈다는 것입니다. 이로 인해 극지방은 42년간은 낮만, 42년간은 밤만 지속되는 기이한 계절을 겪습니다.", magnet: "자기장의 중심이 행성의 중심축에서 크게 빗나가 있으며, 자전축과 자기축의 각도도 60도나 틀어져 있는 매우 비대칭적이고 기형적인 코르크 스크류 모양의 자기장을 형성합니다.", birth: "태양계 외곽의 차가운 구역에서 암석 코어 위로 다양한 얼음 물질들이 뭉쳐 형성되었습니다. 과거 지구 크기 이상의 거대한 천체와 엄청난 규모의 충돌을 겪어 자전축이 완전히 누워버렸다는 가설이 학계의 정설입니다.", future: "내부 에너지가 고갈되어 극도로 조용하고 정체된 행성입니다. 태양계 끝자락에서 영하 200도의 극한의 추위를 유지한 채, 지금처럼 옆으로 누운 특이한 궤도 운동을 영원히 지속할 것입니다." },
+            neptune: { title: "해왕성 (Neptune)", color: "#1d40db", origin: "천왕성 너머 깊고 푸른 바다 빛깔의 외양 때문에 로마 신화의 바다의 신 '넵투누스(Neptune, 포세이돈)'에서 유래했습니다. 태양계의 8번째이자 마지막 공식 행성입니다.", physical: "지름: 49,244 km (천왕성보다 부피는 약간 작지만 질량은 더 무겁습니다.)\n분류: 천왕성과 마찬가지로 내부가 물, 암모니아, 메탄의 얼음 화합물 융합체로 이루어진 '거대 얼음 행성(Ice Giant)'입니다.", atmos: "온도: 평균 -200°C\n특징: 태양 에너지가 거의 닿지 않는 외곽임에도 불구하고 내부에서 엄청난 열을 방출하여 대기가 맹렬하게 요동칩니다. 이로 인해 시속 2,100km(초음속)에 달하는 태양계에서 가장 빠르고 강력한 바람이 붑니다.", satellite: "16개의 위성을 가집니다. 그중 압도적으로 큰 위성 '트리톤(Triton)'은 태양계 대형 위성 중 유일하게 행성의 자전과 반대로 도는 '역행 위성'이며, 질소 얼음 간헐천(화산)이 폭발하는 살아있는 천체입니다.", appearance: "천왕성과 대기 성분이 유사하지만, 미지의 대기 화합물이 존재하여 훨씬 더 깊고 선명한 짙은 코발트블루(파란색)를 띱니다. 과거 보이저 2호가 발견했던 목성의 대적점과 같은 거대한 폭풍인 '대흑점(Great Dark Spot)'이 생겼다 사라지곤 합니다.", cycle: "자전 주기: 약 16시간\n공전 주기: 무려 164.8년. (1846년 수학적 계산으로 위치를 예측해 발견된 이후, 2011년에야 비로소 인류와 함께 태양을 한 바퀴 다 돌았습니다.)", magnet: "천왕성과 마찬가지로 행성 중심에서 벗어나 있고 자전축과 47도나 기울어진 복잡하고 불규칙한 다극 자기장을 가지고 있습니다. 이는 내부 깊은 곳의 얇은 껍질 층에서 전도성 유체가 대류하기 때문으로 보입니다.", birth: "초기 태양계 궤도 이동 모델(니스 모델)에 따르면, 원래는 천왕성과 자리가 바뀌어 지금보다 태양에 가까운 곳에서 형성되었다가 수십억 년에 걸친 거대 가스 행성들의 중력 상호작용으로 인해 태양계 가장 바깥쪽으로 밀려났을 것으로 추측됩니다.", future: "해왕성의 가장 큰 위성인 트리톤이 역행 궤도로 인해 조석 마찰을 일으키며 매년 해왕성 쪽으로 나선형으로 추락하고 있습니다. 약 36억 년 후 트리톤이 로슈 한계를 넘어 산산조각 나면, 토성 고리만큼 거대하고 아름다운 고리 시스템을 가지게 될 것입니다." },
+            phobos: { title: "포보스 (Phobos)", color: "#8b7d72", origin: "그리스 신화 속 전쟁의 신 아레스(화성)를 따라다니는 공포의 신 '포보스'에서 따왔습니다.", physical: "지름 약 22.5km의 매우 작은 암석 덩어리로, 태양계에서 모행성 표면과 가장 가까이 붙어 도는(약 6,000km) 위성입니다. 중력이 지구의 1/1000 수준이며 밀도가 매우 낮아 내부에 빈 공간이 많을 것으로 추정됩니다.", atmos: "질량이 너무 작아 대기를 붙잡아 둘 중력이 전무합니다. 평균 표면 온도는 -40°C 입니다.", satellite: "화성의 두 위성 중 안쪽을 도는 더 큰 위성 처입니다.", appearance: "중력이 약해 구형을 이루지 못하고 울퉁불퉁한 감자 모양을 하고 있습니다. 위성 전체 크기의 약 1/3을 차지하는 거대한 충돌구인 '스틱니(Stickney)' 크레이터가 파여 있습니다.", cycle: "행성에 워낙 가까워 단 7시간 39분 만에 화성을 한 바퀴 돕니다. 화성의 자전(24.6시간)보다 훨씬 빨라, 화성 지표면에서 보면 서쪽 하늘에서 달이 떠서 동쪽으로 지는 기이한 광경을 연출합니다.", magnet: "고유 자기장이 전혀 없습니다.", birth: "성분(탄소질 콘드라이트)이 소행성과 매우 흡사하여, 목성의 섭동에 의해 화성 근처로 튕겨 날아온 소행성이 화성의 중력에 포획되었다는 '소행성 포획설'이 유력하지만, 거대 충돌 파편설도 존재합니다.", future: "조석 마찰로 인해 궤도 에너지를 잃고 있어 100년에 약 1.8m씩 화성으로 점점 끌려 내려가고 있습니다. 약 5천만 년 후면 로슈 한계를 넘어 화성 중력에 찢겨 아름다운 고리가 되거나 표면에 추락할 것입니다." },
+            deimos: { title: "데이모스 (Deimos)", color: "#a29a92", origin: "그리스 신화 속 아레스(화성)의 전차를 모는 패배와 공포의 신 '데이모스'의 이름입니다.", physical: "지름이 고작 12.4km로 포보스보다 훨씬 작고 가볍습니다. 탈출 속도가 5.6 m/s에 불과해 자전거를 타고 점프하면 우주 밖으로 날아갈 수 있을 정도입니다.", atmos: "대기가 존재하지 않으며 평균 표면 온도는 약 -40°C로 매우 춥습니다.", satellite: "화성의 바깥쪽 궤도를 도는 매우 작은 위성입니다.", appearance: "포보스처럼 불규칙한 모양이지만, 수십억 년간 운석 충돌로 생긴 수백 미터 두께의 흙과 먼지(레골리스)가 크레이터들을 부드럽게 메우고 있어 포보스에 비해 표면이 비교적 매끄러운 둥근 암석 형태를 띱니다.", cycle: "화성 중심으로부터 약 23,460km 떨어진 곳을 돌며, 공전 주기는 약 30.3시간으로 화성의 자전 주기와 매우 비슷하여 하늘에 머무는 시간이 깁니다.", magnet: "관측된 자기장이 없습니다.", birth: "포보스와 마찬가지로 C형 및 D형 소행성의 스펙트럼과 유사하여 과거 화성의 중력에 운 좋게 사로잡힌 외곽 소행성일 가능성이 가장 큽니다.", future: "포보스와는 정반대로 화성 동기 궤도 바깥에 위치하여 조석 가속을 받고 있습니다. 그 결과 매우 천천히 화성으로부터 멀어지고 있어, 먼 미래에는 화성 중력권을 아예 이탈하여 우주 미아가 될 것입니다." },
+            io: { title: "이오 (Io)", color: "#f7dc6f", origin: "그리스 신화에서 제우스(목성)가 사랑하여 암소로 변하게 한 갈라테아의 공주 '이오'에서 유래했습니다.", physical: "지름 약 3,642km. 갈릴레이 위성 중 가장 안쪽을 돌며, 주로 규산염 암석과 철 코어로 이루어져 있어 태양계 위성 중 밀도가 가장 높고 물(얼음)이 전혀 없는 바싹 메마른 천체입니다.", atmos: "주로 화산에서 분출된 이산화황 가스로 얇은 대기가 형성되어 있으며, 화산이 폭발할 때만 국지적으로 짙어집니다. 표면 온도는 평균 -130°C 로 차갑지만 화산 분화구 주변은 1,600°C가 넘습니다.", satellite: "목성의 갈릴레이 4대 위성 중 첫 번째(안쪽)입니다.", appearance: "수백 개의 활화산이 끊임없이 내뿜는 유황과 규산염 마그마로 지표면이 뒤덮여 노란색, 주황색, 붉은색, 검은색이 뒤섞인 '곰팡이 핀 피자 파이' 같은 매우 기괴하고 화려한 외형을 가집니다. 새로운 용암이 계속 표면을 덮기 때문에 크레이터가 단 하나도 없습니다.", cycle: "공전 및 자전 주기가 약 1.77일로 조석 고정되어 있습니다.", magnet: "자체 고유 자기장은 없으나, 강력한 화산 폭발 물질이 우주로 솟구쳐 목성의 초강력 자기장과 상호작용하여 이오의 궤도를 따라 엄청난 양의 전리 방사선 도넛(이오 플라즈마 토러스)을 형성합니다.", birth: "목성의 엄청난 중력과 바로 뒤를 도는 거대 위성(유로파, 가니메데)들의 궤도 공명으로 인해 위성 자체가 끊임없이 쥐어짜이고 비틀리는 강력한 '조석 마찰(Tidal Heating)'이 발생합니다. 이 마찰열로 내부 암석이 완전히 녹아 펄펄 끓는 마그마 바다가 되었습니다.", future: "목성의 거대한 중력 시스템이 붕괴하지 않는 한 영구적으로 궤도 공명 상태에 놓여 있으므로, 태양계에서 지질학적으로 가장 격렬하고 맹렬한 화산 위성으로서의 삶을 멈추지 않을 것입니다." },
+            europa: { title: "유로파 (Europa)", color: "#839192", origin: "제우스가 흰 소로 변해 크레타섬으로 납치했던 아름다운 페니키아의 공주 '에우로파(Europa)'의 이름에서 유래했습니다.", physical: "지름 약 3,121km로 지구의 달보다 약간 작은 암석 기반의 위성이지만, 그 표면을 수십 킬로미터 두께의 단단한 얼음 껍질이 감싸고 있습니다.", atmos: "태양의 자외선과 목성의 방사선이 표면의 얼음을 분해하여 생긴 극히 희박한 100% 순수 산소 대기를 가집니다. 표면 온도는 적도에서 -160°C, 극지방은 -220°C 로 꽁꽁 얼어붙어 있습니다.", satellite: "목성의 갈릴레이 4대 위성 중 두 번째 궤도를 돕니다.", appearance: "태양계 천체 중 지표면이 가장 매끄러운 당구공 같은 천체입니다. 하얀 얼음 지각 위로 붉은색과 갈색 광물질이 섞인 길쭉한 갈라진 틈(선 구조, Lineae)들이 마치 안구의 핏줄이나 거미줄처럼 표면 전체에 얼기설기 얽혀 있는 독특한 모습입니다.", cycle: "공전 및 자전 주기는 3.55일입니다.", magnet: "자체 고유 자기장은 없지만 목성 자기장 변화에 반응하는 강력한 '유도 자기장'을 지니고 있습니다. 이는 얼음 지각 아래에 전기 전도성이 있는 전해질(소금물) 층이 행성 전체를 감싸고 있다는 결정적인 증거입니다.", birth: "목성 외곽의 차가운 얼음과 먼지 물질이 뭉쳐 탄생했습니다. 이오와 마찬가지로 목성, 가니메데와의 궤도 공명으로 인해 '조석 가열'이 발생하여 두꺼운 얼음 지각 바로 아래의 얼음이 녹아 거대한 바다를 형성했습니다.", future: "수심이 무려 100km에 달할 것으로 추정되는 이 '지하 소금물 바다'는 지구의 전체 바다 수량보다 무려 2배나 많은 액체 물을 품고 있습니다. 해저 열수구에서 유기물과 에너지가 공급될 가능성이 매우 높아, 현재 태양계 내에서 외계 생명체(어류나 미생물)가 존재할 확률이 압도적인 1순위 타겟으로 유로파 클리퍼 등 대규모 탐사가 진행 중입니다." },
+            ganymede: { title: "가니메데 (Ganymede)", color: "#b2babb", origin: "그리스 신화에서 신들의 술시중을 들기 위해 올림푸스 산으로 독수리에게 납치된 아름다운 트로이의 왕자 '가니메데스'의 이름입니다. 특이하게도 갈릴레이 위성 중 유일한 남성의 이름입니다.", physical: "지름이 약 5,268km로 수성(행성)이나 명왕성(왜소행성)보다도 큽니다. 태양계에 존재하는 모든 위성 중 압도적으로 가장 거대한 크기를 자랑합니다. 질량은 달의 약 2배입니다.", atmos: "표면의 얼음이 방사선에 의해 분해되어 생성된 매우 희박한 얇은 산소 대기를 가집니다. 평균 표면 온도는 -163°C 입니다.", satellite: "목성의 3번째 갈릴레이 위성입니다.", appearance: "수십억 년 동안 외부 천체 충돌로 형성된 낡고 어두운 '크레이터 지형'과, 내부 지각 변동으로 인해 얼음이 융기하여 복잡한 홈(Sulci)이 파여 있는 비교적 젊고 밝은 '얼음 지형'이 약 1:2의 비율로 복잡하게 섞여 있는 다채로운 지표면을 가집니다.", cycle: "공전 및 자전 주기는 7.15일입니다.", magnet: "가니메데의 가장 놀라운 특징은 태양계의 위성 중 유일하게 내부 액체 금속 코어의 다이나모 작용으로 생성된 '고유의 영구 자기장'을 가지고 있다는 것입니다. 이 자기장 덕분에 위성의 극지방에는 오로라가 발생합니다.", birth: "목성 성운의 중심부에서 비교적 느린 속도로 암석과 엄청난 양의 얼음 물질이 뭉쳐 서서히 층 분화가 이루어지며 형성되었습니다.", future: "유로파와 마찬가지로 지하 깊은 곳(약 150km 아래)에 지구의 바다보다 많은 양의 거대한 바다가 존재할 것으로 확신되지만, 두꺼운 고압 얼음층 사이에 갇혀 있어 생명체 탄생 가능성은 유로파보다 낮게 평가됩니다. 거대한 얼음 세상인 채로 가장 큰 달의 지위를 영원히 유지할 것입니다." },
+            callisto: { title: "칼리스토 (Callisto)", color: "#935116", origin: "그리스 신화에서 아르테미스를 따르다 제우스의 눈에 띄어 사랑을 받고 나중에 큰곰자리가 된 님프(요정) '칼리스토'에서 유래했습니다.", physical: "지름 약 4,820km. 크기는 수성과 거의 맞먹지만, 질량은 수성의 1/3에 불과합니다. 가니메데와 비슷하게 절반의 암석과 절반의 얼음으로 이루어진 구조를 가집니다.", atmos: "매우 희박한 이산화탄소 대기와 미량의 산소가 감지되었습니다. 표면 온도는 평균 -139°C 로 태양빛이 조금 닿아 꽤 차갑습니다.", satellite: "목성의 갈릴레이 4대 위성 중 가장 바깥쪽을 도는 4번째 위성입니다.", appearance: "태양계 천체 중 지표면에 크레이터가 가장 빽빽하고 심하게 밀집되어 있는 어두운 갈색 천체입니다. 중심부에 거대한 동심원 모양의 충격 주름이 남아 있는 지름 3,800km의 '발할라(Valhalla) 충돌구'가 상징적인 랜드마크입니다.", cycle: "목성에서 188만 km 떨어져 있어 공전 주기가 16.7일로 가장 깁니다.", magnet: "고유 자기장은 없으나, 유로파처럼 전해질 바다로 추정되는 층에 의한 미약한 유도 자기장 신호가 관측되었습니다.", birth: "목성에서 가장 멀리 떨어져 있어 다른 위성들과의 궤도 공명에 묶이지 않았습니다. 그 결과 내부가 데워지는 조석 가열을 거의 받지 못해 무거운 암석이 중심에 가라앉지 못하고 암석과 얼음이 반죽처럼 골고루 섞인 채 원시 상태로 얼어붙어 버린 '죽은 천체'가 되었습니다.", future: "40억 년 전 태양계 폭격기의 모습을 고스란히 간직한 살아있는 화석입니다. 목성의 맹렬한 방사선 띠 바깥에 위치하여 탐사선이 안전하게 머물 수 있으므로, 미래 인류가 유로파를 탐사할 때 훌륭한 전초 기지나 연료 보급소 역할을 할 수 있습니다." },
+            titan: { title: "타이탄 (Titan)", color: "#d35400", origin: "그리스 신화에 등장하는 올림푸스 신들 이전의 1세대 거인 신족인 '티탄(Titan)'에서 유래했습니다.", physical: "지름: 5,149 km\n특징: 가니메데에 이어 태양계에서 두 번째로 큰 위성이며, 행성인 수성보다도 큽니다. 질량 면에서는 토성의 모든 위성 질량의 96%를 혼자 차지하는 압도적인 군주입니다.", atmos: "온도: 평균 -179°C의 꽁꽁 얼어붙은 극저온 세계.\n대기: 타이탄의 가장 위대한 특징으로, 태양계 위성 중 유일하게 짙은 대기(지구 대기압의 1.45배)를 가집니다. 95%의 짙은 질소 가스와 5%의 메탄 가스로 이루어져 있습니다.", satellite: "토성의 최대 자연 위성이며, 복잡한 궤도 동반자 시스템을 이끕니다.", appearance: "우주에서 보면 짙은 오렌지색 스모그 구름층에 가려져 표면 지형이 전혀 보이지 않는 귤색 당구공 같습니다. 레이더로 관측한 표면은 암석 대신 단단한 물 얼음 지각 위에 탄화수소 모래 언덕과 거대한 액체 메탄/에탄 호수들이 흩어져 있습니다.", cycle: "공전 및 자전 주기가 15.9일로 토성에 조석 고정되어 있습니다.", magnet: "자체 자기장은 없지만, 토성의 거대한 자기권 내부를 돌고 있어 치명적인 태양풍으로부터 두꺼운 대기를 안전하게 보호받고 있습니다.", birth: "초기 토성 성운 주변부의 가스가 풍부한(질소, 메탄, 암모니아) 구역에서 얼음과 암석이 함께 뭉치며, 중력으로 대기 가스들을 꽉 붙잡아 두어 지금의 모습으로 형성되었습니다.", future: "지구 이외의 천체 중 표면에 '안정적인 액체 순환 시스템(비가 내리고, 강이 흐르고, 바다로 모여 증발하는 시스템)'이 존재하는 유일한 곳입니다. 단, 물이 아니라 '액체 메탄'이 흐릅니다. 생명체 탄생의 필수 요소인 유기 화합물이 대기에 가득하여, 40억 년 전 원시 지구의 모습을 연구하고 메탄 기반 외계 생명체의 존재 가능성을 탐색하는 가장 위대한 실험실로 평가받고 있습니다." },
+            titania: { title: "티타니아 (Titania)", color: "#99a3a4", origin: "윌리엄 셰익스피어의 희극 '한여름 밤의 꿈'에 등장하는 요정의 여왕 '티타니아'의 이름을 땄습니다.", physical: "지름: 1,576 km. 암석 코어(50%)와 얼음 맨틀(50%)이 거의 반반 섞인 천왕성의 가장 큰 위성이며 태양계에서 8번째로 큰 위성입니다.", atmos: "표면이 태양빛을 거의 받지 못해 평균 -203°C 에 달하는 극저온 상태입니다. 대기는 검출되지 않았습니다.", satellite: "천왕성을 도는 5대 주요 위성(미란다, 아리엘, 움브리엘, 티타니아, 오베론) 중 대장 격입니다.", appearance: "물 얼음과 규산염 암석, 그리고 붉은빛을 띠는 탄소 유기물이 섞여 있어 칙칙하고 더러운 밝은 회색 표면을 가졌습니다. 크레이터가 많지만, 지각이 팽창하면서 표면이 쩍쩍 갈라져 생긴 수백 km 길이의 거대한 단층 계곡(메시나 카스마타, Messina Chasmata)이 가장 큰 특징입니다.", cycle: "천왕성의 적도면을 따라 약 8.7일 주기로 공전합니다.", magnet: "확인된 자체 자기장이나 전해질 바다에 의한 유도 자기장은 관측되지 않았습니다.", birth: "천왕성을 구성하고 남은 물질들이나 충돌 파편 원반에서 얼음과 암석이 섞여 천천히 굳어진 것으로 파악됩니다.", future: "과거에는 지하에 액체 물 층이 있었을지도 모르나, 위성의 크기가 작아 내부 열이 식으면서 전체가 꽁꽁 얼어붙고 지각이 부피 팽창을 일으켜 갈라진 상태입니다. 영원히 얼어붙은 죽은 세계로 조용히 남아있을 것입니다." },
+            triton: { title: "트리톤 (Triton)", color: "#fadbd8", origin: "그리스 신화에서 바다의 신 포세이돈(해왕성)의 아들이자 하반신이 물고기인 바다의 사자 '트리톤(Triton)'의 이름입니다.", physical: "지름: 2,706 km. 달보다 조금 작은 크기이며, 해왕성의 위성계 전체 질량의 무려 99.5%를 혼자서 독차지하고 있는 비정상적으로 거대한 얼음 위성입니다.", atmos: "표면 온도: 평균 -235°C (태양계 탐사선이 측정한 가장 차가운 표면 중 하나)\n대기: 위성임에도 표면의 얼음이 승화하여 얇은 질소 대기를 형성하고 있으며, 희미한 구름도 존재합니다.", satellite: "해왕성의 가장 압도적이고 대표적인 위성입니다.", appearance: "표면의 대부분이 얼어붙은 질소, 물 얼음, 이산화탄소 얼음으로 덮여 있어 옅은 분홍빛이나 멜론 껍질 같은 기괴하고 거친 지형(Cantaloupe terrain)을 가집니다. 태양계에서 지구, 이오, 엔셀라두스와 함께 매우 드물게 표면이 폭발하는 살아있는 천체로, 검은 먼지와 질소 가스를 무려 8km 상공까지 뿜어내는 '저온 화산(간헐천)'이 활동하고 있습니다.", cycle: "공전 주기: 약 5.8일\n특징: 태양계의 모든 대형 위성 중 유일하게 행성의 자전 방향과 반대로 도는 '역행 궤도(Retrograde Orbit)'를 가집니다. 심지어 궤도면도 크게 찌그러져 있습니다.", magnet: "자체 자기장은 검출되지 않았습니다.", birth: "원래는 명왕성보다 더 큰, 카이퍼 벨트(Kuiper Belt)를 떠돌던 독립된 왜소행성이었으나, 우연히 해왕성에 가까이 다가갔다가 강력한 중력에 강제로 포획되었다는 가설이 지배적입니다. 이 과정에서 다른 기존 위성들의 궤도를 산산조각 냈을 것입니다.", future: "역행 궤도를 돌기 때문에 해왕성의 조석 마찰 에너지를 뺏어 먹는 대신 자신의 에너지를 잃고 있습니다. 그 결과, 달과는 반대로 해왕성을 향해 나선형으로 점점 떨어지고 있습니다. 약 36억 년 후, 로슈 한계(약 12,000km)를 넘어서면 엄청난 중력 차이로 인해 산산조각 나게 되며, 해왕성은 토성보다 훨씬 밀도가 높고 장엄한 태양계 최고의 고리 시스템을 가지게 될 비운의 천체입니다." },
+            pluto: { title: "명왕성 (Pluto)", color: "#e0d0c0", origin: "발견 당시 태양계 가장 어둡고 추운 외곽 구역에 위치하여, 로마 신화의 지하 세계와 저승을 지배하는 신 '플루토(Pluto, 하데스)'의 이름을 땄습니다.", physical: "지름: 2,376 km (지구의 달보다 작고 가볍습니다.)\n분류: 카이퍼 대 천체(KBO) 중 가장 밝고 크며, 2006년부터 '왜소행성(Dwarf Planet)'으로 재분류되었습니다.", atmos: "온도: 평균 -229°C (최저 -240°C)\n대기: 태양에 가까워질 때 표면의 질소, 메탄, 일산화탄소 얼음이 증발하여 푸르스름한 연무 대기를 형성하고, 멀어지면 다시 얼어붙어 표면으로 눈처럼 내리는 계절적 대기를 가집니다.", satellite: "자신 질량의 무려 1/8에 달하는 거대 위성 카론(Charon)을 비롯해 스틱스, 닉스, 케르베로스, 히드라 등 총 5개의 위성을 지니고 있습니다. 특히 카론과는 질량 중심이 두 천체 사이의 빈 우주 공간에 있어, 서로를 마주 보며 빙글빙글 도는 '이중 천체(Binary System)'처럼 보입니다.", appearance: "얼어붙은 질소와 일산화탄소 빙하로 이루어져 전체적으로 옅은 황갈색을 띱니다. 2015년 뉴호라이즌스 호의 근접 촬영을 통해, 적도 부근에 가로 1,590km에 달하는 거대하고 매끄러운 밝은 '하트 모양 지형(톰보 영역, Tombaugh Regio)'이 발견되어 큰 화제가 되었습니다.", cycle: "공전 주기: 무려 248년\n자전 주기: 6.4일 (금성, 천왕성처럼 반대 방향으로 역행 자전을 합니다.)\n궤도가 심한 타원형이라 가끔은 해왕성보다 태양에 더 가까워지기도 합니다.", magnet: "질량이 너무 작아 태양풍을 막아줄 고유의 자기장이 검출되지 않았습니다.", birth: "약 46억 년 전 태양계 외곽의 성운 잔해 물질(카이퍼 대)에서 얼음과 바위가 뭉쳐 형성되었으나, 주변 물질을 다 끌어당겨 행성으로 성장할 만큼 충분한 중력을 갖지 못한 채 원시 상태로 남았습니다.", future: "2006년 국제천문연맹(IAU)의 행성 정의(주변 궤도의 천체들을 지배하고 청소해야 함)를 충족하지 못해 76년 만에 9번째 행성 지위를 박탈당했습니다. 그러나 지위와 무관하게 명왕성은 태양계 외곽 생성을 연구하는 가장 역동적이고 경이로운 얼음 세계로 남아, 인류의 훌륭한 연구 대상으로서 영원히 궤도를 돌 것입니다." }
+        };
+
+        // ✅ 새로운 은하 데이터베이스 (4개)
+        const galaxyData = {
+            milkyway: {
+                title: "우리 은하 (Milky Way)", color: "#aaccff",
+                origin: "밤하늘에 우유가 흐르는 강물처럼 뽀얗게 보여서 'Milky Way(은하수)'로 불립니다.",
+                physical: "지름은 약 10만 광년이며, 질량은 태양 질량의 약 1조 배에 달하는 거대한 은하입니다.",
+                distance: "우리가 살고 있는 태양계가 속해 있는 바로 그 은하입니다.",
+                satellite: "대마젤란 은하, 소마젤란 은하 등 여러 왜소 은하들을 위성으로 거느리고 있습니다.",
+                appearance: "중심부에 뚜렷한 막대 모양의 구조가 있고 그 끝에서 나선 팔이 뻗어 나오는 '막대 나선 은하' 형태입니다.",
+                cycle: "우리의 태양계는 우리 은하의 가장자리 나선 팔 부근에서 약 2억 2,500만 년을 주기로 은하 중심을 공전합니다.",
+                blackhole: "은하 중심부(궁수자리 A*)에는 태양 질량의 400만 배에 달하는 초대질량 블랙홀이 존재합니다.",
+                stars: "약 1,000억에서 4,000억 개의 수많은 별들로 빽빽하게 이루어져 있습니다.",
+                future: "약 40억 년 후, 이웃한 거대 안드로메다 은하와 정면으로 충돌하여 융합될 예정이며, 하나의 거대한 타원 은하로 재탄생하게 됩니다."
+            },
+            andromeda: {
+                title: "안드로메다 은하 (M31)", color: "#d1b3ff",
+                origin: "그리스 신화의 에티오피아 공주 '안드로메다'가 사슬에 묶여 있던 별자리 방향에 위치하여 붙여진 이름입니다.",
+                physical: "지름은 약 22만 광년으로 우리 은하의 두 배 이상 크며, 질량도 우리 은하보다 더 무거운 거대 나선 은하입니다.",
+                distance: "지구로부터 약 250만 광년 떨어져 있으며, 빛의 공해가 없는 맑은 밤하늘에서는 맨눈으로 볼 수 있는 가장 먼 천체입니다.",
+                satellite: "우리 은하처럼 M32, M110 등 10여 개 이상의 왜소 은하들을 위성으로 거느리고 있습니다.",
+                appearance: "중심부는 늙은 별들이 많아 노란빛을 띠고, 외곽의 나선 팔은 젊고 뜨거운 별들이 태어나고 있어 푸른빛을 띱니다.",
+                cycle: "초속 약 110km의 엄청난 속도로 우리 은하를 향해 맹렬히 돌진하고 있습니다.",
+                blackhole: "은하의 심장부에는 태양 질량의 약 1억 배에 달하는 거대한 '초대질량 블랙홀'이 자리 잡고 있습니다.",
+                stars: "우리 은하의 별보다 훨씬 많은, 무려 약 1조 개의 별들로 빽빽하게 이루어져 있습니다.",
+                future: "우리 은하와 충돌한 이후 거대한 타원 은하(일명 밀코메다)로 완전히 병합되어 태양계의 밤하늘 지형을 완전히 바꿔놓을 것입니다."
+            },
+            sombrero: {
+                title: "솜브레로 은하 (M104)", color: "#ffdf90",
+                origin: "은하 중심부가 크게 부풀어 오르고 뚜렷한 먼지 띠가 있어 멕시코 전통 챙 넓은 모자인 '솜브레로'를 닮아 붙여진 이름입니다.",
+                physical: "지름 약 5만 광년으로 우리 은하의 절반 크기에 해당하지만 광도는 매우 높습니다.",
+                distance: "처녀자리 방향으로 지구에서 약 2,800만 광년 거리에 떨어져 있습니다.",
+                satellite: "수많은 구상 성단(약 1,200~2,000개)이 은하 주위를 둥글게 감싸며 위성처럼 돌고 있습니다.",
+                appearance: "밝게 빛나는 중심핵과, 은하 원반을 가로지르는 짙고 검은 먼지 띠(Dust lane)가 완벽한 대칭을 이루는 것이 가장 큰 특징입니다.",
+                cycle: "초속 약 1,000km라는 엄청난 속도로 우리로부터 서서히 멀어지고 있습니다.",
+                blackhole: "중심에 태양 질량의 무려 10억 배에 달하는 엄청난 초대질량 블랙홀이 존재하는 것으로 관측되었습니다.",
+                stars: "약 1,000억 개의 별이 존재하며 늙고 붉은 별들이 중심부에 거대한 구형(벌지)으로 밀집해 있습니다.",
+                future: "주변의 가스와 먼지를 흡수하며 서서히 더 거대한 타원 은하 형태로 진화해 나갈 것으로 추정되는 신비로운 은하입니다."
+            },
+            whirlpool: {
+                title: "소용돌이 은하 (M51)", color: "#88bbff",
+                origin: "나선 팔이 소용돌이치는 모습이 지구에서 정면으로 뚜렷하게 관측되어 '소용돌이 은하'라 불립니다.",
+                physical: "지름 약 7만 6천 광년으로 우리 은하보다 약간 작지만, 나선 팔의 구조가 우주에서 가장 뚜렷하게 발달한 은하 중 하나입니다.",
+                distance: "사냥개자리 방향으로 우리로부터 약 2,300만 광년 거리에 떨어져 있습니다.",
+                satellite: "끝자락의 나선 팔이 짝꿍 은하인 'NGC 5195'와 강력한 중력으로 연결되어 서로 상호작용하고 있습니다.",
+                appearance: "젊고 뜨거운 푸른 별들이 태어나는 나선 팔과, 가스와 먼지로 이루어진 검은 띠가 매우 역동적인 대비를 이룹니다.",
+                cycle: "이웃 은하와의 지속적인 중력 작용으로 인해 내부에 강력한 밀도파가 발생하여 별 탄생이 폭발적으로 일어나고 있습니다.",
+                blackhole: "중심에 활발하게 물질을 흡수하는 초대질량 블랙홀이 있으며 엑스선을 맹렬하게 강하게 방출합니다.",
+                stars: "수많은 초신성 폭발이 관측되었으며 가스 구름 속에서 새로운 별들이 끊임없이 잉태되고 있습니다.",
+                future: "수억 년에 걸쳐 동반 은하인 NGC 5195를 자신의 몸집으로 완전히 흡수하여 하나로 거대하게 병합될 것입니다."
+            }
+        };
+
+        const mainOrder = ['mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune'];
+        const encyclopediaMainOrder = ['sun', ...mainOrder];
+
+        let isEncyclopediaMode = false;
+        let currentEncyclopediaParent = 'main';
+        let current3DSystem = 'main';
+        let isWarping = false; 
+
+        // ==========================================
+        //  🌟 Three.js 3D 렌더링 시스템
+        // ==========================================
+        let scene, camera, renderer, controls;
+        let celestialObjects = []; 
+        let animationId;
+        const labelsContainer = document.getElementById('labels-container');
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+
+        const sizeData = {
+            sun: 60, mercury: 5, venus: 10, earth: 12, mars: 8,
+            jupiter: 30, saturn: 25, uranus: 18, neptune: 18,
+            moon: 3.5, phobos: 2, deimos: 1.5, io: 4.5, europa: 4, ganymede: 6, callisto: 5,
+            titan: 6, titania: 3, triton: 3, pluto: 3
+        };
+        
+        const distanceData = {
+            mercury: 90, venus: 140, earth: 200, mars: 260,
+            jupiter: 400, saturn: 550, uranus: 680, neptune: 820,
+            moon: 30, phobos: 20, deimos: 28, io: 40, europa: 55, ganymede: 70, callisto: 85,
+            titan: 50, titania: 35, triton: 35
+        };
+
+        // ✅ 실제 공전 속도 데이터 (지구 = 0.005 기준)
+        const speedData = {
+            mercury: 0.00795,
+            venus: 0.00588,
+            earth: 0.005,
+            mars: 0.00404,
+            jupiter: 0.00219,
+            saturn: 0.00163,
+            uranus: 0.00114,
+            neptune: 0.00091,
+            moon: 0.015, phobos: 0.03, deimos: 0.02, 
+            io: 0.025, europa: 0.02, ganymede: 0.015, callisto: 0.01,
+            titan: 0.012, titania: 0.015, triton: 0.018
+        };
+
+        function initThreeJS() {
+            const canvas = document.getElementById('three-canvas');
+            renderer = new THREE.WebGLRenderer({ canvas: canvas, alpha: true, antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+
+            scene = new THREE.Scene();
+            
+            camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 1, 8000);
+
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.maxDistance = 3000;
+            controls.minDistance = 50;
+
+            const ambientLight = new THREE.AmbientLight(0x404040, 1.2); 
+            scene.add(ambientLight);
+            
+            const sunLight = new THREE.PointLight(0xffffff, 2.5, 3000);
+            scene.add(sunLight); 
+            
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 0.5);
+            directionalLight.position.set(500, 500, 500);
+            scene.add(directionalLight);
+
+            window.addEventListener('click', onCanvasClick);
+            window.addEventListener('resize', onWindowResize);
+        }
+
+        function createPlanetMaterial(id) {
+            const color = data[id] ? data[id].color : 0xffffff;
+            if(id === 'sun' && current3DSystem === 'main') {
+                return new THREE.MeshBasicMaterial({ color: color }); 
+            }
+            return new THREE.MeshStandardMaterial({ 
+                color: color, 
+                roughness: 0.5, 
+                metalness: 0.2 
+            });
+        }
+
+        function addRings(mesh, id, size) {
+            if (id === 'saturn') {
+                const ringGeo = new THREE.RingGeometry(size * 1.4, size * 2.2, 64);
+                const ringMat = new THREE.MeshBasicMaterial({ color: 0xeeddcc, side: THREE.DoubleSide, transparent: true, opacity: 0.6 });
+                const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+                ringMesh.rotation.x = Math.PI / 2 - 0.3; 
+                mesh.add(ringMesh);
+            } else if (id === 'uranus') {
+                const ringGeo = new THREE.RingGeometry(size * 1.5, size * 2.0, 64);
+                const ringMat = new THREE.MeshBasicMaterial({ color: 0x88ccff, side: THREE.DoubleSide, transparent: true, opacity: 0.3 });
+                const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+                ringMesh.rotation.y = Math.PI / 2; 
+                mesh.add(ringMesh);
+            }
+        }
+
+        function build3DSystem(systemId) {
+            celestialObjects.forEach(obj => {
+                scene.remove(obj.mesh);
+                if(obj.orbitLine) scene.remove(obj.orbitLine);
+            });
+            celestialObjects = [];
+            labelsContainer.innerHTML = '';
+            current3DSystem = systemId;
+
+            const centerId = (systemId === 'main') ? 'sun' : systemId;
+            const scaleMulti = (systemId === 'main') ? 1 : 2.5;
+
+            const centerSize = (sizeData[centerId] || 20) * scaleMulti;
+            const centerGeo = new THREE.SphereGeometry(centerSize, 64, 64);
+            const centerMat = createPlanetMaterial(centerId);
+            const centerMesh = new THREE.Mesh(centerGeo, centerMat);
+            
+            if(centerId === 'sun') {
+                const glowGeo = new THREE.SphereGeometry(centerSize * 1.3, 64, 64);
+                const glowMat = new THREE.MeshBasicMaterial({
+                    color: 0xffaa00, transparent: true, opacity: 0.25,
+                    blending: THREE.AdditiveBlending, side: THREE.BackSide
+                });
+                centerMesh.add(new THREE.Mesh(glowGeo, glowMat));
+
+                const glowGeo2 = new THREE.SphereGeometry(centerSize * 1.6, 64, 64);
+                const glowMat2 = new THREE.MeshBasicMaterial({
+                    color: 0xff5500, transparent: true, opacity: 0.15,
+                    blending: THREE.AdditiveBlending, side: THREE.BackSide
+                });
+                centerMesh.add(new THREE.Mesh(glowGeo2, glowMat2));
+            }
+
+            addRings(centerMesh, centerId, centerSize);
+
+            scene.add(centerMesh);
+            createHTMLabel(centerId, centerMesh, centerId === 'sun');
+            celestialObjects.push({ id: centerId, mesh: centerMesh, angle: 0, distance: 0, speed: 0.005 });
+
+            let orbitingIds = [];
+            if(systemId === 'main') {
+                orbitingIds = mainOrder;
+                document.getElementById('system-control').classList.remove('visible');
+                setTimeout(() => document.getElementById('system-control').style.display = 'none', 500);
+            } else {
+                orbitingIds = systemMap[systemId].filter(id => id !== systemId);
+                document.getElementById('system-title-text').innerText = `${data[systemId].title} 시스템`;
+                document.getElementById('system-control').style.display = 'flex';
+                setTimeout(() => document.getElementById('system-control').classList.add('visible'), 50);
+            }
+
+            orbitingIds.forEach((id, index) => {
+                const distance = (distanceData[id] || (50 + index * 30)) * scaleMulti;
+                const size = (sizeData[id] || 5) * scaleMulti;
+                const speed = speedData[id] || 0.01;
+                const startAngle = Math.random() * Math.PI * 2; 
+
+                const orbitGeo = new THREE.BufferGeometry();
+                const orbitPts = [];
+                for(let i=0; i<=64; i++) {
+                    const theta = (i / 64) * Math.PI * 2;
+                    orbitPts.push(new THREE.Vector3(Math.cos(theta) * distance, 0, Math.sin(theta) * distance));
+                }
+                orbitGeo.setFromPoints(orbitPts);
+                const orbitMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.15 });
+                const orbitLine = new THREE.Line(orbitGeo, orbitMat);
+                scene.add(orbitLine);
+
+                const geo = new THREE.SphereGeometry(size, 64, 64);
+                const mat = createPlanetMaterial(id);
+                const mesh = new THREE.Mesh(geo, mat);
+                
+                addRings(mesh, id, size);
+
+                scene.add(mesh);
+                createHTMLabel(id, mesh, false);
+
+                celestialObjects.push({ 
+                    id: id, mesh: mesh, orbitLine: orbitLine,
+                    angle: startAngle, distance: distance, speed: speed 
+                });
+            });
+
+            if(systemId === 'main') {
+                camera.position.set(0, 700, 900);
+            } else {
+                camera.position.set(0, 200, 280);
+            }
+            controls.target.set(0, 0, 0);
+            
+            controls.update(); 
+            const currentPolar = controls.getPolarAngle();
+            controls.minPolarAngle = currentPolar;
+            controls.maxPolarAngle = currentPolar;
+        }
+
+        function createHTMLabel(id, mesh, isCenter) {
+            const label = document.createElement('div');
+            label.className = 'planet-label-3d liquid-glass-panel';
+            label.innerText = data[id].title.split(' ')[0]; 
+            label.onclick = () => handleObjectClick(id);
+            if(isCenter && current3DSystem === 'main') label.style.fontSize = '20px';
+            labelsContainer.appendChild(label);
+            mesh.userData = { labelElem: label, id: id };
+        }
+
+        function animate3D() {
+            animationId = requestAnimationFrame(animate3D);
+
+            if(isWarping || isEncyclopediaMode) return;
+
+            controls.update();
+
+            celestialObjects.forEach(obj => {
+                if(obj.distance > 0) { 
+                    if (obj.id === 'triton') {
+                        obj.angle += obj.speed;
+                    } else {
+                        obj.angle -= obj.speed;
+                    }
+                    obj.mesh.position.x = Math.cos(obj.angle) * obj.distance;
+                    obj.mesh.position.z = Math.sin(obj.angle) * obj.distance;
+                    obj.mesh.position.y = 0;
+                }
+                
+                obj.mesh.rotation.y += 0.01; 
+
+                obj.mesh.updateMatrixWorld();
+
+                if(obj.mesh.userData.labelElem) {
+                    const vector = new THREE.Vector3();
+                    vector.setFromMatrixPosition(obj.mesh.matrixWorld);
+                    vector.project(camera);
+                    
+                    if(vector.z > 1) {
+                        obj.mesh.userData.labelElem.style.display = 'none';
+                    } else {
+                        obj.mesh.userData.labelElem.style.display = 'block';
+                        const x = (vector.x * .5 + .5) * window.innerWidth;
+                        const y = (vector.y * -.5 + .5) * window.innerHeight;
+                        const yOffset = obj.distance === 0 ? -50 : -25; 
+                        obj.mesh.userData.labelElem.style.left = `${x}px`;
+                        obj.mesh.userData.labelElem.style.top = `${y + yOffset}px`;
+                    }
+                }
+            });
+
+            renderer.render(scene, camera);
+        }
+
+        function onCanvasClick(event) {
+            if(!document.body.classList.contains('app-active') || isEncyclopediaMode || isWarping) return;
+            
+            mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+
+            raycaster.setFromCamera(mouse, camera);
+            const intersects = raycaster.intersectObjects(scene.children, false);
+
+            if(intersects.length > 0) {
+                const object = intersects[0].object;
+                if(object.userData && object.userData.id) {
+                    handleObjectClick(object.userData.id);
+                }
+            }
+        }
+
+        function handleObjectClick(id) {
+            if (current3DSystem === 'main' && systemMap[id] && systemMap[id].length > 1) {
+                build3DSystem(id);
+            } else {
+                openDetailPanel(id);
+            }
+        }
+
+        window.backToMain3D = function() {
+            build3DSystem('main');
+        };
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // ==========================================
+        //  앱 제어 & UI 로직
+        // ==========================================
+        window.onload = () => {
+            initThreeJS();
+            build3DSystem('main');
+            animate3D();
+
+            setTimeout(() => { document.body.classList.add('intro-start'); }, 100);
+            setTimeout(() => { document.body.classList.add('selection-mode'); }, 1800);
+            
+            buildPastelStars(); 
+        };
+
+        window.startAppMode = function(mode) {
+            document.body.classList.remove('selection-mode');
+            document.body.classList.add('app-active');
+            const mainTitle = document.getElementById('main-title');
+            
+            if(mode === 'planet') {
+                isEncyclopediaMode = false;
+                mainTitle.innerText = "Solar System Explorer";
+                triggerDragHint(); 
+                
+                build3DSystem('main');
+                
+            } else if (mode === 'encyclopedia') {
+                isEncyclopediaMode = true; 
+                document.body.classList.add('encyclopedia-mode');
+                mainTitle.innerText = "CELESTIAL ENCYCLOPEDIA";
+                
+                const encyMain = document.getElementById('encyclopedia-main');
+                if(encyMain.innerHTML === '') {
+                    renderCards(encyMain, encyclopediaMainOrder, 'openEncyclopediaSystem');
+                }
+                setTimeout(() => { encyMain.classList.add('visible-view'); }, 100);
+            }
+        };
+
+        window.returnToHome = function() {
+            document.getElementById('drag-hint').classList.remove('show');
+            document.getElementById('detail-view').classList.remove('active-popup');
+            document.body.classList.remove('app-active', 'encyclopedia-mode');
+            document.body.classList.add('selection-mode');
+            document.getElementById('main-title').innerText = "Solar System Explorer";
+            isEncyclopediaMode = false;
+            
+            if (current3DSystem !== 'main') { backToMain3D(); }
+            
+            document.getElementById('encyclopedia-main').classList.remove('visible-view');
+            document.getElementById('selection-view').classList.remove('visible-view');
+            document.getElementById('selection-view').style.display = 'none';
+            document.getElementById('encyclopedia-main').style.display = 'flex';
+            currentEncyclopediaParent = 'main';
+        };
+
+        function triggerDragHint() {
+            const hint = document.getElementById('drag-hint');
+            hint.classList.add('show');
+            setTimeout(() => hint.classList.remove('show'), 4000);
+        }
+
+        function renderCards(containerElem, ids, clickHandlerName) {
+            containerElem.innerHTML = '';
+            ids.forEach((id, index) => {
+                let scaleVal = 1;
+                if(id === 'sun') scaleVal = 0.6;
+                else if(id === 'jupiter' || id === 'saturn') scaleVal = 0.8;
+                else if(['mercury', 'moon', 'phobos', 'deimos', 'pluto', 'titania'].includes(id)) scaleVal = 1.3;
+                
+                const html = `
+                    <div class="planet-wrapper" style="--i: ${index + 1};">
+                        <div class="planet-card liquid-glass-panel" onclick="${clickHandlerName}('${id}')">
+                            <div class="card-icon-wrapper" style="height: 100px; display: flex; align-items: center; justify-content: center; margin-bottom: 10px;">
+                                <div class="planet-icon icon-${id}" style="margin: 0; --icon-scale: ${scaleVal}; transform: scale(${scaleVal});"></div>
+                            </div>
+                            <span class="card-label">${data[id].title.split(' ')[0]}</span>
+                        </div>
+                    </div>
+                `;
+                containerElem.innerHTML += html;
+                if (containerElem.id === 'encyclopedia-main' && id === 'mars') {
+                    containerElem.innerHTML += `<div style="flex-basis: 100%; height: 0;"></div>`;
+                }
+            });
+        }
+
+        window.openEncyclopediaSystem = function(id) {
+            const systemIds = systemMap[id];
+            if (systemIds.length === 1 || id === 'sun') {
+                currentEncyclopediaParent = 'main';
+                openDetailPanel(id);
+                return;
+            }
+            currentEncyclopediaParent = id;
+            document.getElementById('selection-title').innerText = `${data[id].title.split(' ')[0]} 및 위성 시스템`;
+            const displayIds = [id, ...systemIds.filter(sid => sid !== id)];
+            renderCards(document.getElementById('selection-cards'), displayIds, 'openDetailPanel');
+
+            const mainCardContainer = document.getElementById('encyclopedia-main');
+            const selectionView = document.getElementById('selection-view');
+            mainCardContainer.classList.remove('visible-view');
+            setTimeout(() => {
+                mainCardContainer.style.display = 'none';
+                selectionView.style.display = 'flex';
+                void selectionView.offsetWidth;
+                selectionView.classList.add('visible-view');
+            }, 350); 
+        };
+
+        window.hideEncyclopediaSelection = function() {
+            currentEncyclopediaParent = 'main';
+            const mainCardContainer = document.getElementById('encyclopedia-main');
+            const selectionView = document.getElementById('selection-view');
+            selectionView.classList.remove('visible-view');
+            setTimeout(() => {
+                selectionView.style.display = 'none';
+                mainCardContainer.style.display = 'flex';
+                void mainCardContainer.offsetWidth;
+                mainCardContainer.classList.add('visible-view');
+            }, 350);
+        };
+
+        window.openDetailPanel = function(targetId) {
+            const item = data[targetId];
+            document.getElementById('title').innerText = item.title;
+            document.getElementById('title').style.color = item.color;
+            document.getElementById('title').style.textShadow = `0 0 20px ${item.color}`;
+            
+            document.querySelector('#card-origin p').innerText = item.origin || '-';
+            document.querySelector('#card-physical p').innerText = item.physical || '-';
+            document.querySelector('#card-atmos p').innerText = item.atmos || '-';
+            document.querySelector('#card-satellite p').innerText = item.satellite || '-';
+            document.querySelector('#card-color p').innerText = item.appearance || '-';
+            document.querySelector('#card-cycle p').innerText = item.cycle || '-';
+            document.querySelector('#card-magnet p').innerText = item.magnet || '-';
+            document.querySelector('#card-birth p').innerText = item.birth || '-';
+            document.querySelector('#card-future p').innerText = item.future || '-';
+
+            document.querySelectorAll('.info-card').forEach(card => card.style.borderLeftColor = item.color);
+            
+            if(isEncyclopediaMode) {
+                const currentView = currentEncyclopediaParent === 'main' ? document.getElementById('encyclopedia-main') : document.getElementById('selection-view');
+                currentView.classList.remove('visible-view');
+                setTimeout(() => {
+                    currentView.style.display = 'none';
+                    document.getElementById('detail-view').classList.add('active-popup');
+                }, 350);
+            } else {
+                document.getElementById('detail-view').classList.add('active-popup');
+            }
+        };
+
+        window.closeDetailPanel = function() {
+            document.getElementById('detail-view').classList.remove('active-popup');
+            if(isEncyclopediaMode) {
+                setTimeout(() => {
+                    const targetView = currentEncyclopediaParent === 'main' ? document.getElementById('encyclopedia-main') : document.getElementById('selection-view');
+                    targetView.style.display = 'flex';
+                    void targetView.offsetWidth; 
+                    targetView.classList.add('visible-view');
+                }, 400);
+            }
+        };
+
+        window.openGalaxyDetailFast = function(id) {
+            const item = galaxyData[id];
+            
+            document.getElementById('gal-title').innerText = item.title;
+            document.getElementById('gal-title').style.color = item.color;
+            document.getElementById('gal-title').style.textShadow = `0 0 20px ${item.color}`;
+            
+            document.querySelector('#gcard-origin p').innerText = item.origin;
+            document.querySelector('#gcard-physical p').innerText = item.physical;
+            document.querySelector('#gcard-distance p').innerText = item.distance;
+            document.querySelector('#gcard-satellite p').innerText = item.satellite;
+            document.querySelector('#gcard-appearance p').innerText = item.appearance;
+            document.querySelector('#gcard-cycle p').innerText = item.cycle;
+            document.querySelector('#gcard-blackhole p').innerText = item.blackhole;
+            document.querySelector('#gcard-stars p').innerText = item.stars;
+            document.querySelector('#gcard-future p').innerText = item.future;
+
+            document.querySelectorAll('#galaxy-detail-view .info-card').forEach(card => card.style.borderLeftColor = item.color);
+            
+            document.getElementById('galaxy-universe-view').classList.remove('active-view');
+            document.getElementById('galaxy-detail-view').classList.add('active-popup');
+        };
+
+        window.closeGalaxyDetail = function() {
+            document.getElementById('galaxy-detail-view').classList.remove('active-popup');
+            document.getElementById('galaxy-universe-view').classList.add('active-view');
+        };
+
+        function buildPastelStars() {
+            const bgContainer = document.getElementById('andromeda-bg-stars');
+            if(bgContainer.children.length > 0) return; 
+            let bgHtml = '';
+            const pastelColors = ['#d4e4ff', '#ffd4e4', '#ffffd4', '#d4ffd4', '#ffffff', '#e8d4ff', '#ffebd4'];
+            for(let i=0; i<1080; i++) {
+                let size = Math.random() * 2.5 + 1.5;
+                let x = Math.random() * 100, y = Math.random() * 100;
+                let color = pastelColors[Math.floor(Math.random() * pastelColors.length)];
+                let duration = Math.random() * 2 + 1.5, delay = Math.random() * 3;
+                bgHtml += `<div class="bg-star" style="left: ${x}vw; top: ${y}vh; width: ${size}px; height: ${size}px; background: ${color}; box-shadow: 0 0 ${size * 3}px ${color}, 0 0 ${size * 5}px #fff; animation-duration: ${duration}s; animation-delay: -${delay}s;"></div>`;
+            }
+            bgContainer.innerHTML = bgHtml;
+        }
+
+        window.startWarpSequence = function() {
+            if(isWarping) return;
+            isWarping = true; 
+            
+            document.body.classList.remove('selection-mode');
+            document.getElementById('main-header').style.opacity = '0';
+            
+            const warpScreen = document.getElementById('warp-transition');
+            const warpText = document.getElementById('warp-text');
+            const starfield = document.getElementById('starfield');
+            const galaxyUnivView = document.getElementById('galaxy-universe-view');
+            
+            warpScreen.classList.add('active');
+            warpText.style.opacity = '1';
+            starfield.style.opacity = '1';
+            
+            starfield.innerHTML = '';
+            const colors = ['#00ffff', '#ff00ff', '#ffff00', '#ff5555', '#55ff55', '#ffffff'];
+            let warpHTML = '';
+            for(let i=0; i<60; i++) {
+                let left = Math.random() * 100;
+                let top = Math.random() * 100 - 50;
+                let width = Math.random() * 2 + 1;
+                let height = Math.random() * 60 + 20;
+                let color = colors[Math.floor(Math.random() * colors.length)];
+                let dur = Math.random() * 0.3 + 0.1;
+                let del = Math.random() * 0.2;
+                warpHTML += `<div class="falling-star" style="left: ${left}vw; top: ${top}vh; width: ${width}px; height: ${height}px; background-color: ${color}; box-shadow: 0 0 10px ${color}; animation-duration: ${dur}s; animation-delay: ${del}s;"></div>`;
+            }
+            starfield.innerHTML = warpHTML;
+
+            setTimeout(() => {
+                warpText.style.opacity = '0';
+                starfield.style.opacity = '0';
+                
+                warpScreen.classList.remove('active');
+                
+                galaxyUnivView.classList.add('active-view', 'grown');
+                isWarping = false;
+                
+            }, 2000); 
+        };
+
+        window.returnFromGalaxyExplorer = function() {
+            document.getElementById('galaxy-universe-view').classList.remove('active-view', 'grown');
+            document.getElementById('galaxy-detail-view').classList.remove('active-popup');
+            
+            setTimeout(() => {
+                document.getElementById('starfield').innerHTML = ''; 
+                document.getElementById('main-header').style.opacity = '1';
+                document.body.classList.add('selection-mode');
+            }, 500);
+        };
+    </script>
+</body>
+</html>
